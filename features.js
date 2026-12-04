@@ -132,10 +132,12 @@ async function screenQuestions() {
     return `<div class="card"${closed ? ' style="opacity:.6"' : ""}><div class="row"><span class="kicker" style="margin:0">${closed ? "" : `#${i + 1} · `}${esc(q.id)} · priority ${q.priority}</span>
       <span class="pill ${q.status === "open" ? "grey" : q.status === "partial" ? "amber" : "green"}">${esc(q.status)}</span></div>
       <p style="margin:6px 0;font-size:15.5px">${esc(q.text)}</p>
+      ${(q.depends_on || []).length ? `<p class="muted" style="margin:4px 0">⏳ Waits on ${esc(q.depends_on.join(", "))}: ranked lower until that is answered</p>` : ""}
+      ${(q.blocks || []).length ? `<p class="muted" style="margin:4px 0">🔑 ${esc(q.blocks.join(", "))} wait${q.blocks.length > 1 ? "" : "s"} on this: ranked higher</p>` : ""}
       <details><summary class="muted">Why this rank${q.owner_boost ? ` · your boost ${q.owner_boost > 0 ? "+" : ""}${q.owner_boost}` : ""}</summary>
         ${CRIT.map(([k, l]) => `<div class="row" style="margin:3px 0"><span class="muted">${l}</span><span>${"●".repeat(sc[k] || 0)}<span style="color:#ddd">${"●".repeat(5 - (sc[k] || 0))}</span></span></div>`).join("")}
         ${q.rationale ? `<p class="muted">${esc(q.rationale)}</p>` : ""}<p class="muted">From: ${esc(q.origin || "")} · added ${esc(q.added || "")}${q.thread ? ` · thread ${q.thread}` : ""}</p></details>
-      ${f ? `<p class="muted" style="margin-top:6px">Last inquiry ${esc(f.date)}: ${esc(f.summary || "")} ${f.issue ? `<a href="#read/${f.issue}">Read ›</a>` : ""}</p>` : ""}
+      ${f ? `<p class="muted" style="margin-top:6px">Last inquiry ${esc(f.date)}: ${esc(f.summary || "")} ${f.issue ? `<a href="#read/${f.issue}">Read ›</a>` : ""}</p>${f.note ? `<p class="muted" style="margin-top:4px">⚠️ ${esc(f.note)}</p>` : ""}` : ""}
       <div>${closed ? `<button class="btn light" data-act="q" data-c="reopen ${q.id}">Reopen</button>` :
         `<button class="btn light" data-act="q" data-c="up ${q.id}">↑</button><button class="btn light" data-act="q" data-c="down ${q.id}">↓</button>
          <button class="btn light" data-act="q" data-c="close ${q.id}">Close</button><button class="btn" data-act="inquire" data-q="${q.id}">Research now (≈ $1)</button>`}</div></div>`;
