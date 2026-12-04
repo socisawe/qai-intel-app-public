@@ -131,7 +131,9 @@ async function screenQuestions() {
     const closed = ["closed", "answered"].includes(q.status);
     return `<div class="card"${closed ? ' style="opacity:.6"' : ""}><div class="row"><span class="kicker" style="margin:0">${closed ? "" : `#${i + 1} · `}${esc(q.id)} · priority ${q.priority}</span>
       <span class="pill ${q.status === "open" ? "grey" : q.status === "partial" ? "amber" : "green"}">${esc(q.status)}</span></div>
-      <p style="margin:6px 0;font-size:15.5px">${esc(q.text)}</p>
+      <p style="margin:6px 0;font-size:15.5px">${esc(q.plain || q.text)}</p>
+      ${q.why ? `<p class="muted" style="margin:4px 0"><b>Why it matters.</b> ${esc(q.why)}</p>` : ""}
+      ${q.plain ? `<details style="margin:4px 0"><summary class="muted">Exact wording</summary><p class="muted" style="margin:4px 0">${esc(q.text)}</p></details>` : ""}
       ${(q.depends_on || []).length ? `<p class="muted" style="margin:4px 0">⏳ Waits on ${esc(q.depends_on.join(", "))}: ranked lower until that is answered</p>` : ""}
       ${(q.blocks || []).length ? `<p class="muted" style="margin:4px 0">🔑 ${esc(q.blocks.join(", "))} wait${q.blocks.length > 1 ? "" : "s"} on this: ranked higher</p>` : ""}
       <details><summary class="muted">Why this rank${q.owner_boost ? ` · your boost ${q.owner_boost > 0 ? "+" : ""}${q.owner_boost}` : ""}</summary>

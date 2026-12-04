@@ -1,5 +1,5 @@
 // Caches only the app's own files. GitHub API calls always go to the network.
-const V = "intel-v5";
+const V = "intel-v6";
 const SHELL = ["./", "index.html", "style.css", "features.js", "app.js", "vendor/marked.min.js", "vendor/purify.min.js", "manifest.json", "icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k))))); self.clients.claim(); });
