@@ -78,6 +78,7 @@ const kind = (i) => {
   if (L.includes("weekly-brief")) return "brief";
   if (L.includes("daily-note")) return "note";
   if (L.includes("inquiry")) return "inquiry";
+  if (L.includes("dossier")) return "dossier";
   if (L.includes("health")) return "health";
   if (L.includes("thread")) return "thread";
   if (L.includes("run-failed")) return "failed";
@@ -165,8 +166,8 @@ async function screenToday() {
 async function screenBriefs() {
   frame({ title: "Briefs", sub: "Weekly briefs, inquiries and alerts", tab: "briefs" });
   await loadAll();
-  const items = S.issues.filter((i) => ["brief", "note", "inquiry"].includes(kind(i)));
-  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry" };
+  const items = S.issues.filter((i) => ["brief", "note", "inquiry", "dossier"].includes(kind(i)));
+  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry", dossier: "📚 Year in review" };
   if (!items.length) return view(briefSegs("#briefs") + `<div class="empty">No briefs yet. The first weekly brief arrives on Sunday, or run one from Today.</div>`);
   view(briefSegs("#briefs") + items.map((i) => `<a class="card" href="#read/${i.number}"><div class="list-item"><div>
       <div class="kicker">${KL[kind(i)]}${labels(i).includes("saved") ? " · ★" : ""} · ${fmtDate(i.created_at)}</div>

@@ -29,11 +29,11 @@ async function screenSaved() {
   const lib = (S.status || {}).library || [];
   let h = briefSegs("#saved");
   h += `<div class="card"><div class="kicker">Add an outside report</div>
-    <input type="url" id="libUrl" placeholder="https://… (web page or PDF)"><input type="text" id="libNote" placeholder="Why it matters (optional)" style="margin-top:8px">
+    <textarea class="field" id="libUrl" rows="3" placeholder="https://… (web page or PDF). Several? One per line, optionally followed by a note."></textarea><input type="text" id="libNote" placeholder="Why it matters (optional, for a single link)" style="margin-top:8px">
     <button class="btn" data-act="lib-add">Save to library</button>
     <p class="muted" style="margin-top:6px">To save a brief, alert or answer, tap ☆ on it.</p></div>`;
-  h += lib.length ? lib.map((e) => `<a class="card" href="${e.kind === "issue" ? `#read/${e.issue}` : `#lib/${encodeURIComponent(e.slug)}`}">
-      <div class="kicker">★ ${e.kind === "issue" ? "From this app" : "Outside report"} · saved ${esc(e.saved || "")}</div>
+  h += lib.length ? lib.map((e) => `<a class="card" href="${e.issue ? `#read/${e.issue}` : `#lib/${encodeURIComponent(e.slug)}`}">
+      <div class="kicker">★ ${e.kind === "dossier" ? "Year in review" : e.kind === "issue" ? "From this app" : "Outside report"} · saved ${esc(e.saved || "")}</div>
       <h2>${esc(e.title || e.slug)}</h2>${e.note ? `<p class="muted">${esc(e.note)}</p>` : ""}</a>`).join("")
     : `<div class="empty">Nothing saved yet.</div>`;
   view(h);
@@ -218,8 +218,10 @@ document.addEventListener("click", async (ev) => {
   const known = ["lib-add", "unsave", "save", "q-add", "q", "inquire", "rate", "cp-add", "src", "src-add"];
   if (!known.includes(a)) return;
   try {
-    if (a === "lib-add") { const u = $("#libUrl").value.trim(); if (!/^https?:\/\//.test(u)) return toast("Paste a link starting with https://");
-      el.disabled = true; await cmd(`/save ${u} ${$("#libNote").value.trim()}`, "Saving. It appears here in about a minute."); $("#libUrl").value = ""; $("#libNote").value = ""; }
+    if (a === "lib-add") { const u = $("#libUrl").value.trim(); const n = (u.match(/https?:\/\/\S+/g) || []).length;
+      if (!n) return toast("Paste a link starting with https://");
+      el.disabled = true; await cmd(n > 1 ? `/save ${u}` : `/save ${u} ${$("#libNote").value.trim()}`, n > 1 ? `Saving ${n} reports. They appear here in a few minutes.` : "Saving. It appears here in about a minute.");
+      $("#libUrl").value = ""; $("#libNote").value = ""; el.disabled = false; }
     if (a === "unsave") { if (!confirm("Remove from your library?")) return; await cmd(`/unsave ${el.dataset.key}`, "Removed."); location.hash = "#saved"; }
     if (a === "save") { el.disabled = true; const n = +el.dataset.n, on = el.dataset.on === "1";
       await postComment(n, on ? "/unsave" : "/save"); el.textContent = on ? "☆ Save" : "★ Saved"; el.dataset.on = on ? "0" : "1"; el.disabled = false;
