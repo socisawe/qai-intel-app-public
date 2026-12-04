@@ -330,10 +330,24 @@ async function screenThread(tid) {
   const es = { pending: "⏳", met: "✅", missed: "❌", contradicted: "⚠️" };
   const today = new Date().toISOString().slice(0, 10);
   let h = `<details class="card"><summary style="list-style:none"><span style="font-size:15px">${esc(firstPara(m.summary, 260))}</span> <span class="muted">Read more ›</span></summary><div class="md" style="margin-top:8px">${md(m.summary)}</div></details>`;
+  if (m.proposed_changes?.length) {
+    const note = m.proposal_note || {};
+    const one = (p) => {
+      // stored as "[kind] ref: plain sentence. Change: exact edit"
+      const mm = String(p.change || "").match(/^\[(\w+)\]\s*([^:]{1,12}):\s*([\s\S]*)$/);
+      const rest = mm ? mm[3] : String(p.change || "");
+      const cut = rest.indexOf(" Change: ");
+      const plain = cut > 0 ? rest.slice(0, cut) : rest, tech = cut > 0 ? rest.slice(cut + 9) : "";
+      return `<div style="margin:10px 0"><b>${esc(plain)}</b>` + (p.reason ? `<div class="muted" style="margin-top:3px">${esc(p.reason)}</div>` : "") +
+        (tech ? `<details style="margin-top:4px"><summary class="muted">Exact change${mm ? ` (${esc(mm[2])}, ${esc(mm[1])})` : ""}</summary><div class="muted" style="margin-top:4px">${esc(tech)}</div></details>` : "") + `</div>`;
+    };
+    h += `<div class="card alert"><div class="kicker">${m.proposed_changes.length} proposed changes awaiting you</div>` +
+      (note.summary ? `<p style="margin:8px 0 12px"><b>In short.</b> ${esc(note.summary)}</p>` : "") +
+      m.proposed_changes.map(one).join("") +
+      (note.issue ? `<p><a href="#read/${note.issue}">Read the full reasoning and sources ›</a></p>` : "") +
+      `<button class="btn" data-act="accept" data-t="${m.id}">Accept all</button><button class="btn light" data-act="focus-correct">Change something</button></div>`;
+  }
   if (m.links?.length) h += `<div class="card" style="padding:12px">${diagram(m.links)}</div>`;
-  if (m.proposed_changes?.length) h += `<div class="card alert"><div class="kicker">Proposed changes awaiting you</div>` +
-    m.proposed_changes.map((p) => `<p style="margin:6px 0">${esc(p.change)}<br><span class="muted">${esc(p.date)} · ${esc(p.reason || "")}</span></p>`).join("") +
-    `<button class="btn" data-act="accept" data-t="${m.id}">Accept all</button><button class="btn light" data-act="focus-correct">Change something</button></div>`;
   h += `<div class="card"><div class="kicker">Assumptions</div>` + (m.assumptions || []).map((a) => `<details style="margin:6px 0"><summary style="list-style:none"><span class="dot ${st[a.status] || ""}"></span> ${esc(a.statement)} <span class="muted">· ${a.status}</span></summary>
       <div class="muted" style="margin:4px 0 0 14px">${(a.evidence || []).map(esc).join("<br>") || "No evidence listed"}</div></details>`).join("") + `</div>`;
   h += `<div class="card"><div class="kicker">Expectations</div>` + (m.expectations || []).map((e) => `<div style="margin:8px 0"><div class="row"><span>${esc(e.statement)}</span><b>${Math.round(100 * e.probability)}%</b></div>
