@@ -390,7 +390,7 @@ async function screenYou() {
     <a class="btn light" target="_blank" rel="noopener" href="https://github.com/${repo()}/blob/main/config/feeds.yaml">Edit sources</a>
     <a class="btn light" target="_blank" rel="noopener" href="https://github.com/${repo()}/issues">Open in GitHub</a></div>`;
   h += `<div class="card"><div class="kicker">⚙️ Settings</div><p class="muted">Repository</p><p>${esc(repo())}</p>
-    <button class="btn light" data-act="signout">Remove key from this phone</button></div>`;
+    <button class="btn light" data-act="signout">Remove key from this phone</button></div><p class="muted" style="text-align:center">App version ${APP_V}</p>`;
   view(h);
 }
 
@@ -456,6 +456,24 @@ async function route() {
 window.addEventListener("hashchange", route);
 $("#refresh").addEventListener("click", async () => { S.loadedAt = 0; await loadAll(true).catch((e) => toast(e.message)); route(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - S.loadedAt > 120000 && token()) { S.loadedAt = 0; route(); } });
+
+// ---------- self-update ----------
+// Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
+// the app, and on the refresh button, ask the server which version is current; if it is newer, drop
+// the stored copies and reload under a new address so nothing stale is reused.
+const APP_V = "7";
+async function checkVersion() {
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    const v = String((await r.json()).v || "");
+    if (!v || v === APP_V || new URLSearchParams(location.search).get("v") === v) return;
+    if (window.caches) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+    location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash);
+  } catch (_) { /* offline: keep what we have */ }
+}
+checkVersion();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkVersion(); });
+$("#refresh").addEventListener("click", checkVersion);
 
 // instant start from cache, then refresh
 try { const c = JSON.parse(localStorage.getItem("intel.cache") || "null"); if (c) { S.issues = c.issues; S.status = c.status; S.threads = c.threads; S.loadedAt = 0; } } catch (_) {}
