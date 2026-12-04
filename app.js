@@ -343,6 +343,10 @@ async function screenThread(tid) {
   const es = { pending: "⏳", met: "✅", missed: "❌", contradicted: "⚠️" };
   const today = new Date().toISOString().slice(0, 10);
   let h = `<details class="card"><summary style="list-style:none"><span style="font-size:15px">${esc(firstPara(m.summary, 260))}</span> <span class="muted">Read more ›</span></summary><div class="md" style="margin-top:8px">${md(m.summary)}</div></details>`;
+  const pr = (S.issues || []).find((i) => kind(i) === "primer" && i.title.startsWith(`Primer — Thread ${m.id}:`));
+  h += `<div style="margin:0 0 10px"><button class="btn" data-act="primer" data-t="${m.id}">📄 ${pr ? "Write a fresh primer" : "Write a primer to share"} (≈ $0.50)</button>` +
+    (pr ? `<a class="btn light" href="#read/${pr.number}">Open primer from ${fmtDate(pr.created_at)}</a>` : "") +
+    `<p class="muted" style="margin:4px 2px 0">A one-page introduction to this thread for a non-expert.</p></div>`;
   if (m.proposed_changes?.length) {
     const note = m.proposal_note || {};
     const one = (p) => {
@@ -369,10 +373,6 @@ async function screenThread(tid) {
   if (m.links?.length) h += `<div class="card"><div class="kicker">Causal links</div>` + m.links.map((l) => `<p style="margin:6px 0"><b>${esc(l.cause)} → ${esc(l.effect)}</b><br><span class="muted">${esc(l.mechanism)} (${l.strength}, ${l.confidence} confidence)</span></p>`).join("") + `</div>`;
   if (m.signposts?.length) h += `<div class="card"><div class="kicker">Signposts</div><ul style="padding-left:18px">${m.signposts.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div>`;
   if (m.owner_judgments?.length) h += `<div class="card"><div class="kicker">Your judgments</div>${m.owner_judgments.map((j) => `<p class="muted">${esc(j.date)}: ${esc(j.text)}</p>`).join("")}</div>`;
-  const pr = (S.issues || []).find((i) => kind(i) === "primer" && i.title.startsWith(`Primer — Thread ${m.id}:`));
-  h += `<div class="card"><div class="kicker">📄 Explain this to someone else</div><p class="muted" style="margin:4px 0 8px">A one-page introduction for a non-expert, written from this model and your sources. You can share it as plain text.</p>` +
-    (pr ? `<a class="btn light" href="#read/${pr.number}">Open the primer from ${fmtDate(pr.created_at)}</a>` : "") +
-    `<button class="btn${pr ? " light" : ""}" data-act="primer" data-t="${m.id}">${pr ? "Write a fresh one" : "Write a primer"} (≈ $0.50)</button></div>`;
   h += `<div class="card dark"><b>✏️ Correct this model</b><p style="color:#ddd;font-size:14px;margin:4px 0 8px">Your judgment is recorded and used from now on. Plain English: “A1 should be supported because…”, “raise E2 to 80%”.</p>
       <textarea class="field" id="correct" placeholder="Your correction…" style="color:#1c1c1e"></textarea><button class="btn light" data-act="correct" data-t="${m.id}">Send correction (≈ $0.20)</button></div>
       <div id="conv"></div>`;
@@ -485,7 +485,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "8";
+const APP_V = "9";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
