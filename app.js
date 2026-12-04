@@ -79,6 +79,7 @@ const kind = (i) => {
   if (L.includes("daily-note")) return "note";
   if (L.includes("inquiry")) return "inquiry";
   if (L.includes("dossier")) return "dossier";
+  if (L.includes("primer")) return "primer";
   if (L.includes("health")) return "health";
   if (L.includes("thread")) return "thread";
   if (L.includes("run-failed")) return "failed";
@@ -166,8 +167,8 @@ async function screenToday() {
 async function screenBriefs() {
   frame({ title: "Briefs", sub: "Weekly briefs, inquiries and alerts", tab: "briefs" });
   await loadAll();
-  const items = S.issues.filter((i) => ["brief", "note", "inquiry", "dossier"].includes(kind(i)));
-  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry", dossier: "📚 Year in review" };
+  const items = S.issues.filter((i) => ["brief", "note", "inquiry", "dossier", "primer"].includes(kind(i)));
+  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry", dossier: "📚 Year in review", primer: "📄 Primer" };
   if (!items.length) return view(briefSegs("#briefs") + `<div class="empty">No briefs yet. The first weekly brief arrives on Sunday, or run one from Today.</div>`);
   view(briefSegs("#briefs") + items.map((i) => `<a class="card" href="#read/${i.number}"><div class="list-item"><div>
       <div class="kicker">${KL[kind(i)]}${labels(i).includes("saved") ? " · ★" : ""} · ${fmtDate(i.created_at)}</div>
@@ -180,11 +181,23 @@ async function screenRead(n, wantReply) {
   const k = kind(i);
   frame({ title: i.title.replace(/^⚡\s*/, ""), small: true, sub: `${fmtDate(i.created_at)} · ${k === "brief" ? "weekly brief" : k === "note" ? "alert" : k}`, back: k === "ask" ? "#ask" : "#briefs", tab: k === "ask" ? "ask" : "briefs" });
   const saved = labels(i).includes("saved");
+  S.shareText = plainText(i.body); S.shareTitle = i.title;
   view(`<button class="btn light" data-act="save" data-n="${i.number}" data-on="${saved ? 1 : 0}" style="margin:0 0 10px">${saved ? "★ Saved" : "☆ Save to library"}</button>
+    <button class="btn${k === "primer" ? "" : " light"}" data-act="share" style="margin:0 0 10px">↗ Share as text</button>
     <div class="card md">${md(i.body)}</div><div id="conv"></div>`);
   await renderConversation(i.number, false);
   composer(i.number, wantReply ? "Your answer…" : "Reply, ask, or challenge this…");
   if (wantReply) $("#msg").focus();
+}
+
+// Markdown to plain text for sharing in a message or email: no symbols, links written out, app footer removed.
+function plainText(body) {
+  return String(body || "").split(/\n---\n<sub>/)[0]
+    .replace(/<details>[\s\S]*?<\/details>/g, "").replace(/<[^>]+>/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)")
+    .replace(/^#{1,6}\s*/gm, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)\*([^*\n]+)\*/g, "$1$2")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 async function renderConversation(n, force) {
@@ -356,6 +369,10 @@ async function screenThread(tid) {
   if (m.links?.length) h += `<div class="card"><div class="kicker">Causal links</div>` + m.links.map((l) => `<p style="margin:6px 0"><b>${esc(l.cause)} → ${esc(l.effect)}</b><br><span class="muted">${esc(l.mechanism)} (${l.strength}, ${l.confidence} confidence)</span></p>`).join("") + `</div>`;
   if (m.signposts?.length) h += `<div class="card"><div class="kicker">Signposts</div><ul style="padding-left:18px">${m.signposts.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div>`;
   if (m.owner_judgments?.length) h += `<div class="card"><div class="kicker">Your judgments</div>${m.owner_judgments.map((j) => `<p class="muted">${esc(j.date)}: ${esc(j.text)}</p>`).join("")}</div>`;
+  const pr = (S.issues || []).find((i) => kind(i) === "primer" && i.title.startsWith(`Primer — Thread ${m.id}:`));
+  h += `<div class="card"><div class="kicker">📄 Explain this to someone else</div><p class="muted" style="margin:4px 0 8px">A one-page introduction for a non-expert, written from this model and your sources. You can share it as plain text.</p>` +
+    (pr ? `<a class="btn light" href="#read/${pr.number}">Open the primer from ${fmtDate(pr.created_at)}</a>` : "") +
+    `<button class="btn${pr ? " light" : ""}" data-act="primer" data-t="${m.id}">${pr ? "Write a fresh one" : "Write a primer"} (≈ $0.50)</button></div>`;
   h += `<div class="card dark"><b>✏️ Correct this model</b><p style="color:#ddd;font-size:14px;margin:4px 0 8px">Your judgment is recorded and used from now on. Plain English: “A1 should be supported because…”, “raise E2 to 80%”.</p>
       <textarea class="field" id="correct" placeholder="Your correction…" style="color:#1c1c1e"></textarea><button class="btn light" data-act="correct" data-t="${m.id}">Send correction (≈ $0.20)</button></div>
       <div id="conv"></div>`;
@@ -420,6 +437,13 @@ document.addEventListener("click", async (ev) => {
       el.disabled = true; await postComment(await healthIssue(), "/weekly"); toast("Weekly brief started. It will appear in Briefs in 5–10 minutes.", 4500); }
     if (act === "accept") { el.disabled = true; const n = await threadIssue(el.dataset.t, true); await postComment(n, `/update ${el.dataset.t} accept`); toast("Sent. The model updates in about a minute."); startWaiting(n); }
     if (act === "focus-correct") $("#correct").focus();
+    if (act === "primer") { el.disabled = true; const n = await threadIssue(el.dataset.t, true); await postComment(n, `/primer ${el.dataset.t}`); toast("Sent. The primer arrives in Briefs in about two minutes."); startWaiting(n); }
+    if (act === "share") {
+      const text = S.shareText || "";
+      if (navigator.share) { try { await navigator.share({ title: S.shareTitle || "", text }); } catch (_) { /* cancelled */ } }
+      else if (navigator.clipboard) { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message or email."); }
+      else toast("Sharing is not available in this browser.");
+    }
     if (act === "correct") { const t = $("#correct").value.trim(); if (!t) return toast("Write your correction first.");
       el.disabled = true; const n = await threadIssue(el.dataset.t, true); await postComment(n, `/update ${el.dataset.t} ${t}`); $("#correct").value = ""; toast("Sent. The model updates in about a minute."); startWaiting(n); }
     if (act === "signout") { if (confirm("Remove the key from this phone?")) { localStorage.removeItem("intel.token"); localStorage.removeItem("intel.cache"); location.hash = ""; route(); } }
@@ -461,7 +485,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "7";
+const APP_V = "8";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
