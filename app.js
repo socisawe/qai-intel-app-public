@@ -77,6 +77,7 @@ const kind = (i) => {
   const L = labels(i);
   if (L.includes("weekly-brief")) return "brief";
   if (L.includes("daily-note")) return "note";
+  if (L.includes("inquiry")) return "inquiry";
   if (L.includes("health")) return "health";
   if (L.includes("thread")) return "thread";
   if (L.includes("run-failed")) return "failed";
@@ -148,6 +149,12 @@ async function screenToday() {
       changes.map((c) => `<a href="#thread/${c.thread}" style="display:block;color:inherit;text-decoration:none;margin:4px 0">T${c.thread} · ${esc(c.change.slice(0, 120))}</a>`).join("") +
       props.map(([t, n]) => `<a class="row" href="#thread/${t}" style="color:inherit;text-decoration:none;margin-top:6px"><span>T${t} · ${n} proposed change${n > 1 ? "s" : ""}</span><span class="muted">Review ›</span></a>`).join("") + `</div>`;
   }
+  const anoms = (st.anomalies || []).filter((a) => a.kind !== "note");
+  if (anoms.length) html += `<div class="card"><div class="kicker">📊 Unusual this week</div>` + anoms.slice(0, 4).map((a) => `<p style="margin:4px 0">${esc(a.text)}</p>`).join("") + `</div>`;
+  const inq = S.issues.find((i) => kind(i) === "inquiry" && new Date(i.created_at) > week);
+  if (inq) html += `<a class="card" href="#read/${inq.number}" style="display:block"><div class="kicker">🔎 This week's inquiry</div><h2>${esc(inq.title.replace(/^Inquiry — /, ""))}</h2></a>`;
+  const topQ = ((st.questions || []).filter((q) => ["open", "partial"].includes(q.status))[0]);
+  if (topQ && !inq) html += `<a class="card" href="#questions" style="display:block"><div class="kicker">🔎 Next inquiry (Wednesday)</div><p>${esc(topQ.text)}</p></a>`;
   html += `<div class="card"><div class="kicker">📰 Weekly brief</div>` +
     (latestBrief ? `<a href="#read/${latestBrief.number}" style="color:inherit"><b>${esc(latestBrief.title)}</b></a><p class="muted">${ago(latestBrief.created_at)}</p>` : `<p class="muted">No brief yet.</p>`) +
     `<p style="margin-top:6px">Next: Sunday · or <button class="btn light" data-act="weekly" style="margin:0;padding:6px 12px">Run now (≈ $2)</button></p></div>`;
@@ -156,12 +163,13 @@ async function screenToday() {
 }
 
 async function screenBriefs() {
-  frame({ title: "Briefs", sub: "Weekly briefs and alerts", tab: "briefs" });
+  frame({ title: "Briefs", sub: "Weekly briefs, inquiries and alerts", tab: "briefs" });
   await loadAll();
-  const items = S.issues.filter((i) => ["brief", "note"].includes(kind(i)));
-  if (!items.length) return view(`<div class="empty">No briefs yet. The first weekly brief arrives on Sunday, or run one from Today.</div>`);
-  view(items.map((i) => `<a class="card" href="#read/${i.number}"><div class="list-item"><div>
-      <div class="kicker">${kind(i) === "brief" ? "📰 Weekly brief" : "⚡ Alert"} · ${fmtDate(i.created_at)}</div>
+  const items = S.issues.filter((i) => ["brief", "note", "inquiry"].includes(kind(i)));
+  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry" };
+  if (!items.length) return view(briefSegs("#briefs") + `<div class="empty">No briefs yet. The first weekly brief arrives on Sunday, or run one from Today.</div>`);
+  view(briefSegs("#briefs") + items.map((i) => `<a class="card" href="#read/${i.number}"><div class="list-item"><div>
+      <div class="kicker">${KL[kind(i)]}${labels(i).includes("saved") ? " · ★" : ""} · ${fmtDate(i.created_at)}</div>
       <h2>${esc(i.title.replace(/^⚡\s*/, ""))}</h2></div>${i.comments ? `<span class="pill grey">${i.comments} 💬</span>` : ""}</div></a>`).join(""));
 }
 
@@ -170,7 +178,9 @@ async function screenRead(n, wantReply) {
   const i = S.issues.find((x) => x.number === +n) || (await gh(`${R()}/issues/${n}`));
   const k = kind(i);
   frame({ title: i.title.replace(/^⚡\s*/, ""), small: true, sub: `${fmtDate(i.created_at)} · ${k === "brief" ? "weekly brief" : k === "note" ? "alert" : k}`, back: k === "ask" ? "#ask" : "#briefs", tab: k === "ask" ? "ask" : "briefs" });
-  view(`<div class="card md">${md(i.body)}</div><div id="conv"></div>`);
+  const saved = labels(i).includes("saved");
+  view(`<button class="btn light" data-act="save" data-n="${i.number}" data-on="${saved ? 1 : 0}" style="margin:0 0 10px">${saved ? "★ Saved" : "☆ Save to library"}</button>
+    <div class="card md">${md(i.body)}</div><div id="conv"></div>`);
   await renderConversation(i.number, false);
   composer(i.number, wantReply ? "Your answer…" : "Reply, ask, or challenge this…");
   if (wantReply) $("#msg").focus();
@@ -240,7 +250,9 @@ async function screenAskThread(n) {
   await loadAll(true);
   const i = S.issues.find((x) => x.number === +n) || (await gh(`${R()}/issues/${n}`));
   frame({ title: i.title, small: true, sub: fmtDate(i.created_at), back: "#ask", tab: "ask" });
-  view(`<div class="bubble-me">${esc(i.body || i.title)}</div><div id="conv"></div>`);
+  const saved = labels(i).includes("saved");
+  view(`<button class="btn light" data-act="save" data-n="${i.number}" data-on="${saved ? 1 : 0}" style="margin:0 0 10px">${saved ? "★ Saved" : "☆ Save to library"}</button>
+    <div class="bubble-me">${esc(i.body || i.title)}</div><div id="conv"></div>`);
   await renderConversation(i.number, true);
   if (S.waiting === i.number) startWaiting(i.number);
   composer(i.number, "Follow up…");
@@ -262,9 +274,9 @@ async function screenThreads() {
   const ms = S.threads || [];
   const need = ms.filter((m) => { const c = counts(m); return c.props || c.overdue; }).length;
   frame({ title: "Threads", sub: `${ms.length} models${need ? ` · ${need} need you` : ""}`, tab: "threads" });
-  if (!ms.length) return view(`<div class="empty">No thread models yet.</div>`);
+  if (!ms.length) return view(threadSegs("#threads") + `<div class="empty">No thread models yet.</div>`);
   const order = [...ms].sort((a, b) => { const ca = counts(a), cb = counts(b); return (cb.props + cb.overdue) - (ca.props + ca.overdue) || a.id - b.id; });
-  view(order.map((m) => { const c = counts(m);
+  view(threadSegs("#threads") + order.map((m) => { const c = counts(m);
     const badge = c.props ? `<span class="pill red">${c.props} proposal${c.props > 1 ? "s" : ""}</span>` : c.overdue ? `<span class="pill amber">${c.overdue} overdue</span>` : c.met ? `<span class="pill green">${c.met} met</span>` : "";
     return `<a class="card" href="#thread/${m.id}"><div class="row"><span class="kicker" style="margin:0">Thread ${m.id}</span>${badge}</div>
       <h2 style="margin-top:6px">${esc(shortQ(m.question))}</h2>
@@ -353,6 +365,10 @@ async function screenYou() {
     ((st.unreachable || []).length ? `<p>⚠️ ${(st.unreachable || []).length} feeds blocked · covered by weekly search</p>` : "") +
     (st.generated_at ? `<p class="muted">status as of ${ago(st.generated_at)}</p>` : "") + `</div>`;
   const fc = st.forecasts || {};
+  const favs = (st.sources || []).filter((x) => x.tier === "favorite").length, secs = (st.sources || []).filter((x) => x.tier === "second").length;
+  h += `<a class="card" href="#sources" style="display:block"><div class="row"><span><div class="kicker" style="margin:0">📚 Sources</div><p style="margin-top:4px">${favs} favorites · ${secs} second favorites</p></span><span class="muted">Manage ›</span></div></a>`;
+  const ex = st.exploration || {};
+  h += `<div class="card"><div class="kicker">🧭 Exploration slot</div><p class="muted">${ex.found ? `${ex.used} of ${ex.found} finds from outside your usual sources made it into a brief (${Math.round(100 * (ex.rate || 0))}%) over ${ex.weeks} week${ex.weeks > 1 ? "s" : ""}.` : "Starts with the next weekly brief."}</p></div>`;
   h += `<div class="card"><div class="kicker">📈 Track record</div><div class="row"><span>Forecasts logged</span><b>${fc.total || 0}</b></div><div class="row"><span>Resolved</span><b>${(fc.resolved || []).length}</b></div></div>`;
   h += `<div class="card"><div class="kicker">Actions</div><button class="btn" data-act="weekly">Run weekly brief now (≈ $2)</button>
     <a class="btn light" target="_blank" rel="noopener" href="https://github.com/${repo()}/blob/main/01-profile.md">Edit my profile</a>
@@ -407,7 +423,8 @@ async function route() {
   const [path, query] = (location.hash.slice(1) || "today").split("?");
   const [name, arg] = path.split("/");
   try {
-    if (name === "today") await screenToday();
+    if (typeof EXTRA_ROUTES !== "undefined" && EXTRA_ROUTES[name]) await EXTRA_ROUTES[name](arg, query);
+    else if (name === "today") await screenToday();
     else if (name === "briefs") await screenBriefs();
     else if (name === "read") await screenRead(arg, (query || "").includes("reply"));
     else if (name === "threads") await screenThreads();

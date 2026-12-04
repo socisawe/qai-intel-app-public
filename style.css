@@ -66,3 +66,15 @@ textarea.field{min-height:90px}
 @keyframes pulse{50%{background:#1c1c1e}}
 svg text{font-family:-apple-system,BlinkMacSystemFont,sans-serif}
 a.btn{text-decoration:none;display:inline-block}
+
+.seg{display:flex;background:#e3e3e8;border-radius:10px;padding:2px;margin:0 0 12px}
+.seg a{flex:1;text-align:center;padding:7px 4px;border-radius:8px;font-size:14px;font-weight:600;color:#3a3a3c;text-decoration:none}
+.seg a.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.purple{background:#efe6fb;color:#5b2ea6}.gold{background:#fff4c2;color:#7a5b00}
+input[type=url],input[type=search],select{width:100%;border:1px solid #ddd;border-radius:10px;padding:10px;font:inherit;font-size:16px;background:#fff}
+select{width:auto;padding:6px 10px;margin-left:4px}
+.heat{display:flex;flex-direction:column;gap:3px;margin:6px 0}
+.hrow{display:flex;gap:3px;align-items:stretch}
+.hc{flex:1;min-height:34px;border-radius:6px;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px;padding:2px;text-align:center}
+.hl{width:16px;font-size:11px;color:#8e8e93;display:flex;align-items:center;justify-content:center}
+details.card>summary{cursor:pointer}
