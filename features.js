@@ -19,8 +19,8 @@ async function cmd(text, okMsg) {
 function segs(items, on) {
   return `<div class="seg">${items.map(([h, l]) => `<a href="${h}" class="${h === on ? "on" : ""}">${l}</a>`).join("")}</div>`;
 }
-const briefSegs = (on) => segs([["#briefs", "All"], ["#saved", "★ Saved"], ["#search", "🔎 Search"]], on);
-const threadSegs = (on) => segs([["#threads", "Models"], ["#questions", "Questions"], ["#chokepoints", "Chokes"], ["#findings", "Memory"]], on);
+const briefSegs = (on) => segs([["#today", "Today"], ["#briefs", "Briefs"], ["#saved", "★ Saved"], ["#search", "🔎 Search"]], on);
+const threadSegs = (on) => segs([["#research", "Agenda"], ["#questions", "Questions"], ["#threads", "Models"], ["#chokepoints", "Chokes"], ["#findings", "Memory"]], on);
 
 // ---------- saved reports ----------
 async function screenSaved() {

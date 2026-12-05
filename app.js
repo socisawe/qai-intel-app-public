@@ -119,7 +119,8 @@ function frame({ title, sub = "", back = "", small = false, tab }) {
   $("#title").textContent = title; $("#title").className = small ? "small" : "";
   $("#sub").textContent = sub;
   $("#back").innerHTML = back ? `<a href="${back}">‹ Back</a>` : "";
-  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  const on = { briefs: "today" }[tab] || tab;  // Briefs, Saved and Search live under Developments
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === on));
   document.title = title;
   window.scrollTo(0, 0);
 }
@@ -263,8 +264,8 @@ function startWaiting(n) {
   }, 8000);
 }
 
-async function screenAsk() {
-  frame({ title: "Ask", sub: "Questions, deep dives, or test your own idea", tab: "ask" });
+async function screenAsk(query) {
+  frame({ title: "Consult", sub: "Questions, deep dives, or test your own idea", tab: "ask" });
   await loadAll();
   const convs = S.issues.filter((i) => kind(i) === "ask");
   view((convs.length ? convs.slice(0, 30).map((i) => `<a class="card" href="#ask/${i.number}"><div class="list-item"><div><div class="kicker">${fmtDate(i.created_at)}${i.state === "closed" ? " · closed" : ""}</div>
@@ -272,6 +273,8 @@ async function screenAsk() {
     : `<div class="empty">Ask anything below. Try: “What's the strongest case that ML-KEM-768 is also at risk?” or tap <b>Test my idea</b>.</div>`));
   document.querySelector("main").classList.add("withcomposer");
   composer(null, "Ask anything…", true);
+  const about = new URLSearchParams(query || "").get("about");  // arriving from "Consult on this" elsewhere in the app
+  if (about) { const ta = $("#msg"); ta.value = about; ta.dispatchEvent(new Event("input")); ta.focus(); ta.setSelectionRange(about.length, about.length); }
 }
 
 async function screenAskThread(n) {
@@ -301,7 +304,7 @@ async function screenThreads() {
   await loadAll();
   const ms = S.threads || [];
   const need = ms.filter((m) => { const c = counts(m); return c.props || c.overdue; }).length;
-  frame({ title: "Threads", sub: `${ms.length} models${need ? ` · ${need} need you` : ""}`, tab: "threads" });
+  frame({ title: "Assessments", sub: `${ms.length} thread models${need ? ` · ${need} need you` : ""}`, tab: "threads" });
   if (!ms.length) return view(threadSegs("#threads") + `<div class="empty">No thread models yet.</div>`);
   const order = [...ms].sort((a, b) => { const ca = counts(a), cb = counts(b); return (cb.props + cb.overdue) - (ca.props + ca.overdue) || a.id - b.id; });
   view(threadSegs("#threads") + order.map((m) => { const c = counts(m);
@@ -413,6 +416,7 @@ async function screenYou() {
   const fc = st.forecasts || {};
   const favs = (st.sources || []).filter((x) => x.tier === "favorite").length, secs = (st.sources || []).filter((x) => x.tier === "second").length;
   h += `<a class="card" href="#sources" style="display:block"><div class="row"><span><div class="kicker" style="margin:0">📚 Sources</div><p style="margin-top:4px">${favs} favorites · ${secs} second favorites</p></span><span class="muted">Manage ›</span></div></a>`;
+  h += `<a class="card link" href="#people">What each source and expert has contributed, and how well the app can reach them ›</a>`;
   const ex = st.exploration || {};
   h += `<div class="card"><div class="kicker">🧭 Exploration slot</div><p class="muted">${ex.found ? `${ex.used} of ${ex.found} finds from outside your usual sources made it into a brief (${Math.round(100 * (ex.rate || 0))}%) over ${ex.weeks} week${ex.weeks > 1 ? "s" : ""}.` : "Starts with the next weekly brief."}</p></div>`;
   h += `<div class="card"><div class="kicker">📈 Track record</div><div class="row"><span>Forecasts logged</span><b>${fc.total || 0}</b></div><div class="row"><span>Resolved</span><b>${(fc.resolved || []).length}</b></div></div>`;
@@ -473,19 +477,19 @@ async function route() {
   clearInterval(S.poll);
   document.querySelector("main").classList.remove("withcomposer");
   if (!token()) return screenSetup();
-  const [path, query] = (location.hash.slice(1) || "today").split("?");
+  const [path, query] = (location.hash.slice(1) || "understanding").split("?");
   const [name, arg] = path.split("/");
   try {
     if (typeof EXTRA_ROUTES !== "undefined" && EXTRA_ROUTES[name]) await EXTRA_ROUTES[name](arg, query);
-    else if (name === "today") await screenToday();
+    else if (name === "today") { await screenToday(); $("#view").insertAdjacentHTML("afterbegin", briefSegs("#today")); }
     else if (name === "briefs") await screenBriefs();
     else if (name === "read") await screenRead(arg, (query || "").includes("reply"));
     else if (name === "threads") await screenThreads();
     else if (name === "thread") await screenThread(arg);
     else if (name === "ask" && arg) await screenAskThread(arg);
-    else if (name === "ask") await screenAsk();
+    else if (name === "ask") await screenAsk(query);
     else if (name === "you") await screenYou();
-    else await screenToday();
+    else await EXTRA_ROUTES.understanding();
   } catch (e) {
     view(`<div class="card"><p>${esc(e.message)}</p><button class="btn" data-act="retry">Try again</button></div>`);
     $("[data-act=retry]").addEventListener("click", () => route());
@@ -499,7 +503,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "11";
+const APP_V = "12";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
