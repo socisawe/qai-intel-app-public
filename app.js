@@ -154,6 +154,18 @@ async function screenToday() {
       props.map(([t, n]) => `<a class="row" href="#thread/${t}" style="color:inherit;text-decoration:none;margin-top:6px"><span>T${t} · ${n} proposed change${n > 1 ? "s" : ""}</span><span class="muted">Review ›</span></a>`).join("") + `</div>`;
   }
   const anoms = (st.anomalies || []).filter((a) => a.kind !== "note");
+  const mem = ((S.status || {}).findings || {}).digest;
+  if (mem && mem.total) {
+    const tone = mem.verdict === "Needs attention" ? "#a3261b" : mem.verdict === "On track" ? "#1f7a3a" : "#6e6e73";
+    html += `<div class="card${mem.flags.length ? " alert" : ""}"><div class="row"><span class="kicker" style="margin:0">🧠 Memory</span><b style="color:${tone};font-size:14px">${esc(mem.verdict)}</b></div>
+      <p style="margin:6px 0">${mem.total} findings · ${mem.new} new this week · ${mem.runs ? `${mem.runs_used} of ${mem.runs} research runs used one` : "no research run used memory this week"}${mem.checked ? ` · ${mem.checked_right} of ${mem.checked} you checked were right` : ""}</p>` +
+      mem.flags.map((x) => `<p style="margin:6px 0;color:#a3261b">⚠️ ${esc(x)}</p>`).join("") +
+      (mem.sample.length ? `<p class="muted" style="margin:8px 0 2px">One-minute check. Is each of these right?</p>` + mem.sample.map((x) =>
+        `<div style="margin:8px 0;padding-top:8px;border-top:1px solid #eee"><p style="margin:0 0 4px">${esc(x.statement)}</p>
+         ${x.quote ? `<p class="muted" style="margin:0 0 6px;border-left:3px solid #ddd;padding-left:8px">“${esc(x.quote)}” ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.source || "source")}</a>` : ""}</p>` : `<p class="muted" style="margin:0 0 6px">${esc(x.trust)}</p>`}
+         <button class="btn light" data-act="finding" data-c="verify ${x.id}">✓ Right</button><button class="btn light" data-act="finding" data-c="retract ${x.id}">✗ Wrong</button><button class="btn light" data-act="finding" data-c="contest ${x.id}">Unsure</button></div>`).join("") : "") +
+      `<a class="muted" href="#findings" style="display:block;margin-top:8px">See all memory ›</a></div>`;
+  }
   if (anoms.length) html += `<div class="card"><div class="kicker">📊 Unusual this week</div>` + anoms.slice(0, 4).map((a) => `<p style="margin:4px 0">${esc(a.text)}</p>`).join("") + `</div>`;
   const inq = S.issues.find((i) => kind(i) === "inquiry" && new Date(i.created_at) > week);
   if (inq) html += `<a class="card" href="#read/${inq.number}" style="display:block"><div class="kicker">🔎 This week's inquiry</div><h2>${esc(inq.title.replace(/^Inquiry — /, ""))}</h2></a>`;
@@ -487,7 +499,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "10";
+const APP_V = "11";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
