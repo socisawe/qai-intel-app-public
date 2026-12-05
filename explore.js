@@ -1,0 +1,229 @@
+/* Exploring a body of expertise: body -> areas -> subjects -> evidence.
+   Loaded after understanding.js, whose helpers it uses (loadU, fRow, fList, more, sect, askLink, assetCard,
+   drawChart, drawCalc, GROUPS, plural, enc). Each level is short by design: what is worth understanding,
+   what has been learned, where to go deeper. Evidence sits underneath and is opened on request.
+   The words come from data/understanding/areas/*.yaml; this file only lays them out. */
+"use strict";
+
+// What sort of claim a point is. Always shown in words; colour only repeats it.
+const CLAIM = { general: "General knowledge", evidence: "Direct evidence", analogy: "From another industry", expert: "Expert judgment",
+                synthesis: "Our interpretation", hypothesis: "Working hypothesis", question: "Unresolved" };
+const claimTag = (U, p) => {
+  let label = CLAIM[p.kind] || p.kind;
+  if (p.by === "you") label = (p.refs || []).some((r) => (U.findings[r] || {}).st === "verified") ? "Your idea, confirmed by you" : "Your working idea";
+  return `<span class="tag k-${esc(p.kind)}${p.by === "you" ? " k-yours" : ""}">${esc(label)}</span>`;
+};
+const evid = (U, refs, label) => (refs || []).length ? `<details class="ev"><summary>${esc(label || `Evidence (${refs.length})`)}</summary>${fList(U, refs, { clip: 200 })}</details>` : "";
+const weakPill = (p) => p.weak ? `<p><span class="pill red">Rests partly on a contested or withdrawn finding</span></p>` : "";
+
+function pointHTML(U, p) {
+  return `<div class="pnt">${claimTag(U, p)}<p>${esc(p.text)}</p>${weakPill(p)}${evid(U, p.refs)}
+    ${p.href ? `<a class="go" href="#${esc(p.href)}">${esc((p.label || "").split(": ").pop())} ›</a>` : ""}</div>`;
+}
+const pointsCard = (U, ps) => ps.length ? `<div class="card pnts">${ps.map((p) => pointHTML(U, p)).join("")}</div>` : "";
+const areaOf = (b, sid) => (b.areas || []).find((a) => a.subjects.some((s) => s.id === sid));
+const techKeep = (U, tech) => (i) => !tech || ((U.findings[i] || {}).tech || []).includes(tech);
+
+// ---------- ways of seeing ----------
+const VIEW_AFTER = [];   // functions to run once the page's HTML is in place
+function viewHTML(U, v, key) {
+  const head = `<div class="kicker">${esc(v.title || "")}</div>${v.kind ? claimTag(U, v) : ""}${v.note ? `<p class="muted vnote">${esc(v.note)}</p>` : ""}`;
+  if (v.type === "asset") {
+    const a = U.assets.find((x) => x.id === v.asset);
+    if (!a) return "";
+    VIEW_AFTER.push(() => (v.part === "calc" ? a.calculator && drawCalc(a.calculator, U) : a.chart && drawChart(a, U)));
+    return `<div class="card" id="${v.part === "calc" ? "calc" : "chart"}"></div><a class="go out" href="#asset/${a.id}">Open the ${esc(a.name.toLowerCase())} ›</a>`;
+  }
+  if (v.type === "table") {
+    VIEW_AFTER.push(() => tapRows(U, key, v.rows));
+    return `<div class="card" id="${key}">${head}<div class="tw"><table class="vt"><thead><tr>${v.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
+      ${v.rows.map((r, i) => `<tr data-i="${i}"${(r.refs || []).length ? ' class="tap"' : ""}>${r.cells.map((c, j) => `<td>${esc(c)}${j === r.cells.length - 1 && (r.refs || []).length ? ' <span class="src">›</span>' : ""}</td>`).join("")}</tr>`).join("")}
+      </tbody></table></div><div class="vout muted">Rows marked › rest on stored findings. Tap one to see them.</div></div>`;
+  }
+  if (v.type === "timeline") {
+    return `<div class="card" id="${key}">${head}<div class="tl">${v.items.map((it) => `<div class="tli"><div class="tlw">${esc(it.when)}</div>
+      <div class="tlb">${it.kind ? claimTag(U, it) : ""}<p>${esc(it.text)}</p>${evid(U, it.refs, "Source")}</div></div>`).join("")}</div></div>`;
+  }
+  if (v.type === "bars") {
+    VIEW_AFTER.push(() => tapRows(U, key, v.items, ".bar2"));
+    const pct = (x) => Math.max(0, Math.min(100, 100 * x / v.max));
+    return `<div class="card" id="${key}">${head}${v.items.map((it, i) => `<div class="bar2 tap${it.binding ? " bind" : ""}" data-i="${i}">
+      <div class="row"><span>${esc(it.label)}</span><b>${it.low != null ? `${it.low} to ${it.value}` : it.value} <span class="muted">${esc(v.unit || "")}</span></b></div>
+      <div class="trk">${it.low != null ? `<i class="rng" style="left:${pct(it.low)}%;width:${Math.max(1.5, pct(it.value) - pct(it.low))}%"></i>` : `<i style="width:${Math.max(1, pct(it.value))}%"></i>`}</div>
+      ${it.binding ? `<span class="pill grey">This is the input that binds</span>` : ""}</div>`).join("")}
+      ${v.foot ? `<p class="muted vnote">${esc(v.foot)}</p>` : ""}<div class="vout muted">Tap a bar for what it rests on.</div></div>`;
+  }
+  if (v.type === "slider") {
+    const i = v.input, o = v.output;
+    VIEW_AFTER.push(() => { const el = $(`#${key} input`), paint = () => { $(`#${key} .sv`).textContent = `${el.value}${i.unit || ""}`; $(`#${key} .so`).textContent = `${(el.value * o.per).toFixed(1)} ${o.unit}`; };
+      el.addEventListener("input", paint); paint(); });
+    return `<div class="card" id="${key}">${head}<div class="slider"><div class="row"><span>${esc(i.label)}</span><b class="sv"></b></div>
+      <input type="range" min="${i.min}" max="${i.max}" value="${i.value}"><p>${esc(o.label)} <b class="so"></b></p></div>${evid(U, v.refs, "What this rests on")}</div>`;
+  }
+  if (v.type === "rivals") {
+    const cell = { yes: ["Yes"], likely: ["Likely"], possible: ["Possible"], no: ["–"] };
+    const m = v.matrix;
+    return `<div class="card" id="${key}">${head}${v.items.map((it) => `<details class="rv"><summary><b>${esc(it.name)}</b><span class="tag k-${esc(it.strength)}">${esc(CLAIM[it.strength] || it.strength)}</span><br><span class="rvc">${esc(it.claim)}</span></summary>
+        <p><span class="lbl">If this dominates</span> ${esc(it.predicts)}</p><p><span class="lbl">What we hold</span> ${esc(it.held)}</p>
+        ${it.remedy ? `<p><span class="lbl">Points to</span> ${esc(it.remedy)}</p>` : ""}${weakPill(it)}${evid(U, it.refs)}</details>`).join("")}
+      ${m ? `<div class="kicker" style="margin-top:14px">Which explanation plausibly applies where</div><span class="tag k-synthesis">Our interpretation</span>
+        <div class="tw"><table class="vt mx"><thead><tr><th></th>${m.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
+        ${m.rows.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((c) => `<td class="c-${esc(c)}">${(cell[c] || [esc(c)])[0]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+  }
+  if (v.type === "loop") { VIEW_AFTER.push(() => drawLoop(U, key, v)); return `<div class="card" id="${key}">${head}<div class="lp"></div><div class="vout"></div>
+      ${(v.breaks || []).length ? `<div class="kicker" style="margin-top:12px">Where the loop could be broken</div>${v.breaks.map((b) => `<a class="lrow" href="#${esc(b.href || "")}"><span>${esc(b.text)}<br><span class="muted">${esc(b.label || "")}</span></span><span class="muted">›</span></a>`).join("")}` : ""}</div>`; }
+  return "";
+}
+const viewsHTML = (U, vs, prefix) => (vs || []).map((v, i) => viewHTML(U, v, `${prefix}${i}`)).join("");
+function runViews() { while (VIEW_AFTER.length) { try { VIEW_AFTER.shift()(); } catch (e) { console.error(e); } } }
+
+function tapRows(U, key, rows, sel = "tr.tap") {
+  const box = $(`#${key}`); if (!box) return;
+  box.addEventListener("click", (e) => { const el = e.target.closest(sel); if (!el || e.target.closest("a")) return;
+    const r = rows[+el.dataset.i]; if (!(r.refs || []).length) return;
+    box.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); el.classList.add("sel");
+    const out = box.querySelector(".vout"); out.classList.remove("muted"); out.innerHTML = fList(U, r.refs, { clip: 220 }); });
+}
+
+// A causal loop. States sit on a ring; each numbered link can be opened for what it rests on and for the
+// rival explanation. A solid link has direct evidence; a dashed one is argued or inferred.
+function drawLoop(U, key, v) {
+  const box = $(`#${key}`); if (!box) return;
+  const n = v.nodes.length, W = 340, bw = 122, bh = 50, rx = 104, ry = 104 + Math.max(0, n - 4) * 22, H = 2 * ry + bh + 26, cx = W / 2, cy = H / 2;
+  const pos = v.nodes.map((nd, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return { ...nd, x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }; });
+  const at = Object.fromEntries(pos.map((p) => [p.id, p]));
+  const wrap = (s) => { const out = [""]; s.split(" ").forEach((w) => { if ((out[out.length - 1] + " " + w).trim().length > 17) out.push(w); else out[out.length - 1] = (out[out.length - 1] + " " + w).trim(); }); return out.slice(0, 3); };
+  const clip = (p, q) => { const dx = q.x - p.x, dy = q.y - p.y, t = Math.min(dx ? (bw / 2 + 4) / Math.abs(dx) : 9, dy ? (bh / 2 + 4) / Math.abs(dy) : 9); return { x: p.x + dx * t, y: p.y + dy * t }; };
+  let g = `<defs><marker id="${key}ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#55555c"/></marker></defs>`;
+  v.edges.forEach((e, i) => { const p = at[e.from], q = at[e.into]; if (!p || !q) return;
+    const s = clip(p, q), t = clip(q, p), mx = (s.x + t.x) / 2, my = (s.y + t.y) / 2, ox = mx - cx, oy = my - cy, ol = Math.hypot(ox, oy) || 1;
+    const c = { x: mx + 16 * ox / ol, y: my + 16 * oy / ol }, m = { x: (s.x + 2 * c.x + t.x) / 4, y: (s.y + 2 * c.y + t.y) / 4 };
+    g += `<g class="edge" data-i="${i}"><path d="M${s.x} ${s.y}Q${c.x} ${c.y} ${t.x} ${t.y}" fill="none" stroke="#55555c" stroke-width="2" ${e.kind === "evidence" ? "" : 'stroke-dasharray="5 4"'} marker-end="url(#${key}ah)"/>
+      <circle cx="${m.x}" cy="${m.y}" r="20" fill="transparent"/><circle class="num" cx="${m.x}" cy="${m.y}" r="11" fill="#fff" stroke="#1c1c1e" stroke-width="1.5"/><text x="${m.x}" y="${m.y + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#1c1c1e">${i + 1}</text></g>`; });
+  pos.forEach((p) => { const lines = wrap(p.label);
+    g += `<rect x="${p.x - bw / 2}" y="${p.y - bh / 2}" width="${bw}" height="${bh}" rx="10" fill="#f2f2f5" stroke="#d1d1d6"/>` +
+      lines.map((l, j) => `<text x="${p.x}" y="${p.y + 4 + (j - (lines.length - 1) / 2) * 14}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1c1c1e">${esc(l)}</text>`).join(""); });
+  box.querySelector(".lp").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(v.title || "Causal loop")}">${g}</svg>
+    <p class="legend"><span><i class="ln"></i>Direct evidence</span><span><i class="ln dash"></i>Argued or inferred</span></p>`;
+  const out = box.querySelector(".vout");
+  const show = (i) => { const e = v.edges[i]; box.querySelectorAll(".edge").forEach((x) => x.classList.toggle("sel", +x.dataset.i === i));
+    out.innerHTML = `<div class="lpd"><p><b>${i + 1}. ${esc(at[e.from].label)} → ${esc(at[e.into].label.toLowerCase())}</b></p>${claimTag(U, e)}
+      <p>${esc(e.basis)}</p>${e.rival ? `<p><span class="lbl">Another explanation</span> ${esc(e.rival)}</p>` : ""}${weakPill(e)}${evid(U, e.refs)}</div>
+      <p class="muted" style="margin-top:6px">${v.edges.map((_, j) => `<a href="#" data-j="${j}" class="${j === i ? "on" : ""}">Link ${j + 1}</a>`).join(" · ")}</p>`; };
+  box.addEventListener("click", (ev) => { const el = ev.target.closest(".edge"), a = ev.target.closest("a[data-j]");
+    if (a) { ev.preventDefault(); show(+a.dataset.j); } else if (el) show(+el.dataset.i); });
+  show(0);
+}
+
+// ---------- home ----------
+async function exploreHome() {
+  const U = await loadU().catch(() => null);
+  if (!U || !U.bodies.some((b) => b.areas)) return screenUnderstanding();
+  frame({ title: "Understanding", sub: "Seven bodies of expertise, and what the app has built in each", tab: "und" });
+  await loadAll();
+  const waiting = U.sources.reduce((n, s) => n + (s.waiting || 0), 0);
+  let h = `<div class="wrap techs"><a class="chip on" href="#understanding">All technologies</a>${U.technologies.filter((t) => t.n).map((t) => `<a class="chip" href="#tech/${t.id}">${esc(t.name)}</a>`).join("")}</div>`;
+  h += sect("Bodies of expertise");
+  h += `<div class="card list">${U.bodies.map((b) => `<a class="lrow body" href="#body/${b.id}"><span><b>${esc(b.name)}</b><br><span class="asks">${esc(b.asks)}</span>
+    <br><span class="muted">${(b.areas || []).map((a) => esc(a.name)).join(" · ")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  h += sect("Data and models", "Working instruments built from earlier research. You can explore them; the model can use them.");
+  h += U.assets.slice(0, 3).map(assetCard).join("") + `<a class="card link" href="#assets">All ${U.assets.length} assets ›</a>`;
+  h += sect("Living assessments");
+  h += `<a class="card link" href="#threads">${(S.threads || []).length} standing questions, each with a current position, its assumptions and dated expectations ›</a>`;
+  h += sect("Sources and experts");
+  h += `<a class="card link" href="#people">${U.sources.length} curated sources · ${U.experts.length} named people${waiting ? ` · ${waiting} posts collected and waiting` : ""} ›</a>`;
+  h += `<p class="muted" style="margin:14px 6px">${Object.values(U.findings).filter((f) => f.st !== "retracted").length} findings held, as of ${ago(U.generated_at)}.</p>`;
+  view(h);
+}
+
+// ---------- a body ----------
+async function exploreBody(id, query) {
+  await loadAll();
+  const U = await loadU();
+  const b = U.bodies.find((x) => x.id === id);
+  if (!b) return exploreHome();
+  if (!b.areas) return screenBody(id, query);
+  const tech = new URLSearchParams(query || "").get("t") || "", keep = techKeep(U, tech), tq = tech ? "?t=" + tech : "";
+  frame({ title: b.name, small: true, sub: b.asks, back: "#understanding", tab: "und" });
+  const all = [...new Set(b.areas.flatMap((a) => a.ids).concat(b.unsorted))];
+  const techs = U.technologies.map((t) => [t, all.filter((i) => ((U.findings[i] || {}).tech || []).includes(t.id)).length]).filter(([, n]) => n);
+  let h = tech ? "" : `<p class="lede">${esc(b.lede)}</p>`;
+  h += `<div class="wrap techs"><a class="chip${tech ? "" : " on"}" href="#body/${b.id}">All</a>${techs.map(([t]) => `<a class="chip${tech === t.id ? " on" : ""}" href="#body/${b.id}?t=${t.id}">${esc(t.name)}</a>`).join("")}</div>`;
+  h += sect(tech ? "Areas, for this technology" : "Areas");
+  h += b.areas.map((a) => { const n = a.ids.filter(keep).length; if (tech && !n) return "";
+    return `<div class="card area"><a class="ah" href="#area/${b.id}.${a.id}${tq}"><h2>${esc(a.name)} <span class="muted">›</span></h2><p>${esc(a.line)}</p></a>
+      <div class="wrap">${a.subjects.filter((s) => !tech || s.ids.some(keep)).map((s) => `<a class="chip" href="#subject/${b.id}.${s.id}${tq}">${esc(s.name)}</a>`).join("")}</div></div>`; }).join("");
+  if (!tech) {
+    if ((b.learned || []).length) h += sect("What we have learned", "A few points that change how the rest should be read. Each says what kind of claim it is.") + pointsCard(U, b.learned);
+    if ((b.changed || []).length) h += sect("What has changed") + `<div class="card">${b.changed.map((c) => `<p class="q"><b>${esc(c.date || "")}</b> ${esc(c.text)}</p>`).join("")}</div>`;
+    const as = U.assets.filter((a) => b.assets.includes(a.id)), ms = (S.threads || []).filter((m) => b.threads.includes(m.id));
+    if (as.length || ms.length) h += sect("Instruments and assessments") + `<div class="card list">${as.map((a) => `<a class="lrow" href="#asset/${a.id}"><span><b>${esc(a.name)}</b><br><span class="muted">${esc(a.purpose)}</span></span><span class="muted">›</span></a>`).join("")}
+      ${ms.map((m) => `<a class="lrow" href="#thread/${m.id}"><span><span class="muted">Living assessment</span><br>${esc(m.question)}</span><span class="muted">›</span></a>`).join("")}</div>`;
+    const qs = ((S.status || {}).questions || []).filter((q) => b.questions.includes(q.id));
+    if (qs.length) h += `<details class="fold"><summary class="sect">Research questions in progress (${qs.length})</summary><div class="card">${qs.map((q) => `<p class="q"><span class="muted">${esc(q.id)}</span> ${esc(q.plain || q.text)}</p>`).join("")}<a class="btn light" href="#questions">All questions</a></div></details>`;
+    if (b.experts.length) h += `<details class="fold"><summary class="sect">People and sources behind this</summary><div class="wrap">${b.experts.map(([n, c]) => `<a class="chip" href="#expert/${enc(n)}">${esc(n)} <b>${c}</b></a>`).join("")}</div>
+      <p class="muted" style="margin:8px 4px">Sources: ${b.sources.map(([n, c]) => `${esc(n)} (${c})`).join(", ")}</p></details>`;
+    if (b.unsorted.length) h += `<a class="card link" href="#subject/${b.id}._">${plural(b.unsorted.length, "finding")} not yet placed in a subject ›</a>`;
+    h += askLink(`Within ${b.name}: `, "Consult on this body");
+  }
+  view(h);
+}
+
+// ---------- an area ----------
+function evidenceFold(U, ids, label) {
+  if (!ids.length) return "";
+  let h = `<details class="fold"><summary class="sect">${esc(label)} (${ids.length})</summary>`;
+  for (const [g, name, note] of GROUPS) { const mine = ids.filter((i) => U.findings[i] && U.findings[i].g === g);
+    if (mine.length) h += `<div class="sect sub">${name} (${mine.length})</div><p class="muted sectnote">${esc(note)}</p><div class="card">${more(U, mine, 8)}</div>`; }
+  return h + `</details>`;
+}
+
+async function exploreArea(arg, query) {
+  const U = await loadU();
+  const [bid, aid] = String(arg || "").split(".");
+  const b = U.bodies.find((x) => x.id === bid), a = b && (b.areas || []).find((x) => x.id === aid);
+  if (!a) return exploreBody(bid, query);
+  const tech = new URLSearchParams(query || "").get("t") || "", keep = techKeep(U, tech), tq = tech ? "?t=" + tech : "";
+  frame({ title: a.name, small: true, sub: `${b.name}${tech ? " · " + (U.technologies.find((t) => t.id === tech) || {}).name : ""}`, back: `#body/${bid}${tq}`, tab: "und" });
+  let h = `<p class="lede">${esc(a.overview || a.line)}</p>`;
+  h += sect("Explore");
+  h += `<div class="card list">${a.subjects.map((s) => { const n = s.ids.filter(keep).length;
+    return `<a class="lrow" href="#subject/${bid}.${s.id}${tq}"><span><b>${esc(s.name)}</b><br><span class="muted">${esc(s.line)}</span></span><span class="pill ${n ? "blue" : "grey"}">${n || "–"}</span></a>`; }).join("")}</div>`;
+  h += viewsHTML(U, a.views, "av");
+  const as = U.assets.filter((x) => a.assets.includes(x.id));
+  if (as.length) h += sect("Instruments") + `<div class="card list">${as.map((x) => `<a class="lrow" href="#asset/${x.id}"><span><b>${esc(x.name)}</b><br><span class="muted">${plural(x.rows, "entry").replace("entrys", "entries")}, resting on ${plural(x.refs, "finding")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  if (a.points.length) h += sect("What we have learned") + pointsCard(U, a.points);
+  if ((a.changed || []).length) h += sect("What has changed") + `<div class="card">${a.changed.map((c) => `<p class="q"><b>${esc(c.date || "")}</b> ${esc(c.text)}</p>`).join("")}</div>`;
+  if (a.links.length) h += sect("Connected to") + `<div class="card list">${a.links.map((l) => `<a class="lrow" href="#${esc(l.href || "understanding")}"><span><b>${esc(l.label || l.to)}</b><br><span class="muted">${esc(l.why || "")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  if (a.open.length) h += sect("Uncertain, and worth investigating") + `<div class="card">${a.open.map((q) => `<p class="q">${esc(q)} <a href="#ask?about=${enc(q)}">Ask ›</a></p>`).join("")}</div>`;
+  h += evidenceFold(U, a.ids.filter(keep), "All evidence in this area");
+  h += askLink(`On ${a.name.toLowerCase()} (${b.name}): `, "Consult on this area");
+  view(h); runViews();
+}
+
+// ---------- a subject ----------
+async function exploreSubject(arg, query) {
+  const U = await loadU();
+  const [bid, sid] = String(arg || "").split(".");
+  const b = U.bodies.find((x) => x.id === bid);
+  if (!b || !b.areas || sid === "_") return screenSubject(arg, query);
+  const a = areaOf(b, sid), s = a && a.subjects.find((x) => x.id === sid);
+  if (!s) return exploreBody(bid, query);
+  const tech = new URLSearchParams(query || "").get("t") || "", tq = tech ? "?t=" + tech : "";
+  const ids = s.ids.filter(techKeep(U, tech));
+  frame({ title: s.name, small: true, sub: `${b.name} · ${a.name}`, back: `#area/${bid}.${a.id}${tq}`, tab: "und" });
+  let h = `<p class="lede">${esc(s.line)}</p>`;
+  if (s.points.length) h += sect("What we have learned") + pointsCard(U, s.points);
+  h += viewsHTML(U, s.views, "sv");
+  if (!ids.length && !s.points.length) h += `<div class="empty">Nothing of our own is held on this yet. Consult can still explain it from general knowledge, and will say that is what it is doing.</div>`;
+  for (const [g, label, note] of GROUPS) { const mine = ids.filter((i) => U.findings[i] && U.findings[i].g === g);
+    if (mine.length) h += sect(`${label} (${mine.length})`, note) + `<div class="card">${more(U, mine, 6)}</div>`; }
+  const sibs = a.subjects.filter((x) => x.id !== sid);
+  h += sect("Nearby") + `<div class="wrap">${sibs.map((x) => `<a class="chip" href="#subject/${bid}.${x.id}${tq}">${esc(x.name)}</a>`).join("")}</div>`;
+  const rel = a.links.filter((l) => l.href);
+  if (rel.length) h += `<div class="card list" style="margin-top:10px">${rel.map((l) => `<a class="lrow" href="#${esc(l.href)}"><span><b>${esc(l.label)}</b><br><span class="muted">${esc(l.why || "")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  h += askLink(`On "${s.name}" (${b.name}, ${a.name}): `, "Consult on this subject");
+  view(h); runViews();
+}
+
+Object.assign(EXTRA_ROUTES, { understanding: () => exploreHome(), body: (arg, q) => exploreBody(arg, q), area: (arg, q) => exploreArea(arg, q), subject: (arg, q) => exploreSubject(arg, q) });
