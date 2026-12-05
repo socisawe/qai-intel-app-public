@@ -281,6 +281,8 @@ async function screenPeople(query) {
     h += `<p class="muted" style="margin:0 4px 12px">Reports and posts you saved by hand. Your choosing them is kept as a signal: they are read closely before anything collected automatically, they count under their source and author, and findings drawn from them carry a ★.</p>`;
     const noText = picks.filter((p) => !p.text), unsure = picks.filter((p) => p.how !== "you" && p.how !== "address");
     if (noText.length) h += `<div class="card alert"><div class="kicker">Held as a link only (${noText.length})</div><p class="muted">The site refused the app, so the article itself is not held and cannot be searched or read closely. Open one to paste its text.</p></div><div class="card list">${noText.map((p) => pickRow(p)).join("")}</div>`;
+    const cut = picks.filter((p) => p.cut);
+    if (cut.length) h += `<div class="card alert"><div class="kicker">Cut short when saved (${cut.length})</div><p class="muted">Only the first 60,000 characters of ${cut.length === 1 ? "this long report is" : "these long reports are"} held: ${esc(cut.map((p) => p.title.replace(/ \(EN\)$/, "")).join("; "))}. Fetching the rest costs nothing.</p><button class="btn" data-act="lib-refetch">Fetch the rest</button></div>`;
     if (unsure.length) h += sect(`Source to confirm (${unsure.length})`, "Not from a site on your source list. The source shown was read from the text. Open one to correct it.") + `<div class="card list">${unsure.map((p) => pickRow(p)).join("")}</div>`;
     const groups = {};
     picks.filter((p) => p.text && (p.how === "you" || p.how === "address")).forEach((p) => (groups[p.source] = groups[p.source] || []).push(p));
@@ -394,6 +396,7 @@ async function screenPick(slugArg) {
       <textarea class="field" id="libPaste" rows="6" placeholder="Paste the article's text"></textarea>
       <button class="btn" data-act="lib-text" data-key="${esc(slug)}">Add the text</button></div>`;
     else if (p.from) h += `<p class="muted" style="margin:0 4px 10px">Text ${esc(p.from)}.</p>`;
+    if (p.cut) h += `<p class="muted" style="margin:0 4px 10px">Only the first 60,000 characters are held. “Fetch the rest” on Your picks completes it at no cost.</p>`;
     if (p.ids.length) h += sect(`What has been drawn from it (${p.ids.length})`) + `<div class="card">${more(U, p.ids, 8, { clip: 220 })}</div>`;
     else if (p.text && p.read) h += `<p class="muted" style="margin:0 4px 10px">Read closely, but nothing from it passed the checks to be kept in memory.</p>`;
   }
@@ -407,8 +410,13 @@ async function screenPick(slugArg) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const a = el.dataset.act;
-  if (a !== "lib-attr" && a !== "lib-text") return;
+  if (a !== "lib-attr" && a !== "lib-text" && a !== "lib-refetch") return;
   try {
+    if (a === "lib-refetch") {
+      const urls = ((S.und || {}).picks || []).filter((p) => p.cut).map((p) => p.url);
+      if (!urls.length) return toast("Nothing to fetch.");
+      el.disabled = true; await cmd(`/save ${urls.join("\n")}`, "Fetching. The full texts appear in a few minutes."); S.und = null;
+    }
     if (a === "lib-attr") {
       const sel = $("#attrSrc").value, other = $("#attrOther").value.trim(), author = $("#attrAuthor").value.trim();
       const lines = [];
