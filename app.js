@@ -503,7 +503,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "12";
+const APP_V = "13";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });

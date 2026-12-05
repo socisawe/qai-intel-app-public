@@ -30,11 +30,13 @@ async function screenSaved() {
   let h = briefSegs("#saved");
   h += `<div class="card"><div class="kicker">Add an outside report</div>
     <textarea class="field" id="libUrl" rows="3" placeholder="https://… (web page or PDF). Several? One per line, optionally followed by a note."></textarea><input type="text" id="libNote" placeholder="Why it matters (optional, for a single link)" style="margin-top:8px">
+    <details class="fold" style="margin-top:8px"><summary>The site blocks the app? Paste the text too</summary><textarea class="field" id="libText" rows="5" placeholder="Optional, for a single link. Some sites (Substack, OECD pages) refuse the app. Paste the article here and it is saved with the link."></textarea></details>
     <button class="btn" data-act="lib-add">Save to library</button>
+    <a class="btn light" href="#people?v=picks">Your picks by source</a>
     <p class="muted" style="margin-top:6px">To save a brief, alert or answer, tap ☆ on it.</p></div>`;
   h += lib.length ? lib.map((e) => `<a class="card" href="${e.issue ? `#read/${e.issue}` : `#lib/${encodeURIComponent(e.slug)}`}">
       <div class="kicker">★ ${e.kind === "dossier" ? "Year in review" : e.kind === "issue" ? "From this app" : "Outside report"} · saved ${esc(e.saved || "")}</div>
-      <h2>${esc(e.title || e.slug)}</h2>${e.note ? `<p class="muted">${esc(e.note)}</p>` : ""}</a>`).join("")
+      <h2>${esc(e.title || e.slug)}</h2>${e.kind === "url" && e.text === false ? `<p><span class="pill red">Link only, no text</span></p>` : ""}${e.note ? `<p class="muted">${esc(e.note)}</p>` : ""}</a>`).join("")
     : `<div class="empty">Nothing saved yet.</div>`;
   view(h);
 }
@@ -224,8 +226,9 @@ document.addEventListener("click", async (ev) => {
   try {
     if (a === "lib-add") { const u = $("#libUrl").value.trim(); const n = (u.match(/https?:\/\/\S+/g) || []).length;
       if (!n) return toast("Paste a link starting with https://");
-      el.disabled = true; await cmd(n > 1 ? `/save ${u}` : `/save ${u} ${$("#libNote").value.trim()}`, n > 1 ? `Saving ${n} reports. They appear here in a few minutes.` : "Saving. It appears here in about a minute.");
-      $("#libUrl").value = ""; $("#libNote").value = ""; el.disabled = false; }
+      const pasted = n === 1 ? $("#libText").value.trim().slice(0, 60000) : "";
+      el.disabled = true; await cmd(n > 1 ? `/save ${u}` : `/save ${u} ${$("#libNote").value.trim()}${pasted ? `\nTEXT:\n${pasted}` : ""}`, n > 1 ? `Saving ${n} reports. They appear here in a few minutes.` : "Saving. It appears here in about a minute.");
+      $("#libUrl").value = ""; $("#libNote").value = ""; $("#libText").value = ""; el.disabled = false; }
     if (a === "unsave") { if (!confirm("Remove from your library?")) return; await cmd(`/unsave ${el.dataset.key}`, "Removed."); location.hash = "#saved"; }
     if (a === "save") { el.disabled = true; const n = +el.dataset.n, on = el.dataset.on === "1";
       await postComment(n, on ? "/unsave" : "/save"); el.textContent = on ? "☆ Save" : "★ Saved"; el.dataset.on = on ? "0" : "1"; el.disabled = false;

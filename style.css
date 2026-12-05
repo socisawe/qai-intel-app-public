@@ -123,3 +123,4 @@ details.fold{margin:0}
 ul.gaps{padding-left:18px;font-size:14.5px}
 ul.gaps li{margin:5px 0}
 details>summary.muted{cursor:pointer;margin-top:6px}
+select.field{width:100%;margin:0;padding:10px}

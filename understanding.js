@@ -35,7 +35,7 @@ function fRow(U, id, o = {}) {
   const [label, color] = TRUST[f.tc] || [f.tc, "grey"];
   const who = f.a && !/^owner/i.test(f.a) ? f.a : f.src || "";
   return `<a class="frow${f.st === "retracted" ? " gone" : ""}" href="#f/${id}"><span class="fs">${esc(o.clip && f.s.length > o.clip ? f.s.slice(0, o.clip) + "…" : f.s)}</span>
-    <span class="fm"><span class="pill ${color}">${esc(label)}</span>${esc(KIND[f.k] || f.k)}${who ? " · " + esc(who.length > 44 ? who.slice(0, 42) + "…" : who) : ""}${f.d ? " · " + esc(f.d.slice(0, 7)) : ""}</span></a>`;
+    <span class="fm"><span class="pill ${color}">${esc(label)}</span>${f.sel ? "★ " : ""}${esc(KIND[f.k] || f.k)}${who ? " · " + esc(who.length > 44 ? who.slice(0, 42) + "…" : who) : ""}${f.d ? " · " + esc(f.d.slice(0, 7)) : ""}</span></a>`;
 }
 const fList = (U, ids, o) => ids.map((i) => fRow(U, i, o)).join("");
 const more = (U, ids, n, o) => fList(U, ids.slice(0, n), o) + (ids.length > n ? `<details><summary class="muted">Show ${ids.length - n} more</summary>${fList(U, ids.slice(n), o)}</details>` : "");
@@ -160,6 +160,8 @@ async function screenFinding(id) {
   if ((f.ev || []).length) h += sect("Evidence") + `<div class="card">` + f.ev.map((e) => `<p class="quote">“${esc(e.q)}”<br><a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.src || "source")}</a>
     · ${e.x ? "contradicts" : "supports"} · ${e.ok ? "✓ quote found in the source" : "quote not checked"}</p>`).join("") + `</div>`;
   else h += `<p class="muted" style="margin:0 4px 12px">No outside source. ${f.tc === "yours" ? "This is your own working idea." : "This is the app's own inference."}</p>`;
+  const pick = f.sel && (U.picks || []).find((p) => p.slug === f.sel);
+  if (pick) h += `<a class="card link" href="#lib/${enc(pick.slug)}"><span class="kicker">★ From a report you chose</span><br>${esc(pick.title)}</a>`;
   if (where.length) h += sect("Where it sits") + `<div class="wrap">${where.join("")}</div>`;
   if (used.length) h += sect("Used by") + `<div class="wrap">${used.join("")}</div>`;
   h += `<div style="margin-top:12px">${f.st === "verified" || f.st === "retracted" ? "" : `<button class="btn light" data-act="finding" data-c="verify ${id}">✓ I confirm this</button>`}
@@ -258,21 +260,41 @@ function drawChart(a, U) {
 }
 
 // ---------- sources and experts ----------
+const HOW = { you: "set by you", address: "matched by its web address", text: "suggested from the text, not confirmed", "": "not known" };
+const pickPills = (p) => (p.text ? (p.read ? `<span class="pill green">Read closely</span>` : `<span class="pill amber">Not yet read closely</span>`) : `<span class="pill red">Link only, no text</span>`) +
+  (p.ids.length ? `<span class="pill blue">${plural(p.ids.length, "finding")}</span>` : "");
+const pickRow = (p, o = {}) => `<a class="lrow" href="#lib/${enc(p.slug)}"><span><b>${esc(p.title)}</b><br>${(o.noSource ? p.author : true) ? `<span class="muted">${esc([o.noSource ? "" : p.source || "Source not known", p.author].filter(Boolean).join(" · "))}</span><br>` : ""}${pickPills(p)}</span><span class="muted">›</span></a>`;
+
 async function screenPeople(query) {
   const U = await loadU();
-  const tabSel = new URLSearchParams(query || "").get("v") === "experts" ? "experts" : "sources";
+  const v = new URLSearchParams(query || "").get("v");
+  const tabSel = v === "experts" ? "experts" : v === "picks" ? "picks" : "sources";
+  const picks = U.picks || [];
   frame({ title: "Sources and experts", sub: "Who the app learns from, and how well it can reach them", back: "#understanding", tab: "und" });
-  let h = segs([["#people", "Sources"], ["#people?v=experts", "Experts"]], tabSel === "experts" ? "#people?v=experts" : "#people");
+  let h = segs([["#people", "Sources"], ["#people?v=experts", "Experts"], ["#people?v=picks", `★ Your picks`]], tabSel === "sources" ? "#people" : `#people?v=${tabSel}`);
   if (tabSel === "experts") {
-    h += `<p class="muted" style="margin:0 4px 12px">Everyone a stored finding is attributed to. Tap a name for what they have contributed.</p><div class="card list">` +
-      U.experts.map((e) => `<a class="lrow" href="#expert/${enc(e.name)}"><span><b>${esc(e.name)}</b>${e.via.length ? `<br><span class="muted">via ${esc(e.via.join(", "))}</span>` : ""}</span><span class="pill blue">${e.ids.length}</span></a>`).join("") + `</div>`;
+    h += `<p class="muted" style="margin:0 4px 12px">Everyone a stored finding is attributed to, and everyone who wrote a report you chose. Tap a name for what they have contributed.</p><div class="card list">` +
+      U.experts.map((e) => `<a class="lrow" href="#expert/${enc(e.name)}"><span><b>${esc(e.name)}</b>${e.via.length || e.picks ? `<br><span class="muted">${esc([e.via.length ? "via " + e.via.join(", ") : "", e.picks ? `★ ${plural(e.picks.length, "report")} chosen by you` : ""].filter(Boolean).join(" · "))}</span>` : ""}</span><span class="pill blue">${e.ids.length}</span></a>`).join("") + `</div>`;
+    return view(h);
+  }
+  if (tabSel === "picks") {
+    h += `<p class="muted" style="margin:0 4px 12px">Reports and posts you saved by hand. Your choosing them is kept as a signal: they are read closely before anything collected automatically, they count under their source and author, and findings drawn from them carry a ★.</p>`;
+    const noText = picks.filter((p) => !p.text), unsure = picks.filter((p) => p.how !== "you" && p.how !== "address");
+    if (noText.length) h += `<div class="card alert"><div class="kicker">Held as a link only (${noText.length})</div><p class="muted">The site refused the app, so the article itself is not held and cannot be searched or read closely. Open one to paste its text.</p></div><div class="card list">${noText.map((p) => pickRow(p)).join("")}</div>`;
+    if (unsure.length) h += sect(`Source to confirm (${unsure.length})`, "Not from a site on your source list. The source shown was read from the text. Open one to correct it.") + `<div class="card list">${unsure.map((p) => pickRow(p)).join("")}</div>`;
+    const groups = {};
+    picks.filter((p) => p.text && (p.how === "you" || p.how === "address")).forEach((p) => (groups[p.source] = groups[p.source] || []).push(p));
+    for (const g of Object.keys(groups).sort()) h += sect(`${g} (${groups[g].length})`) + `<div class="card list">${groups[g].map((p) => pickRow(p, { noSource: true })).join("")}</div>`;
+    if (!picks.length) h += `<div class="empty">Nothing saved by hand yet.</div>`;
+    h += `<a class="btn light" href="#saved">Save another report</a>`;
     return view(h);
   }
   const trouble = U.sources.filter((s) => !["daily", "search"].includes(s.access));
   if (trouble.length) h += `<div class="card alert"><div class="kicker">Access needing attention (${trouble.length})</div>${trouble.map((s) => `<p class="q"><b>${esc(s.name)}</b> <span class="pill ${ACCESS[s.access][1]}">${ACCESS[s.access][0]}</span><br><span class="muted">${esc(s.note)}</span></p>`).join("")}</div>`;
   for (const [t, label] of [["favorite", "★ Favorites"], ["second", "☆ Second favorites"]]) {
     h += sect(label) + `<div class="card list">` + U.sources.filter((s) => s.tier === t).map((s) => { const [al, ac] = ACCESS[s.access] || [s.access, "grey"];
-      const bits = [s.ids.length ? `${s.ids.length} findings in memory` : "nothing in memory yet", s.unread ? `${s.unread} stored texts not read closely` : "", s.waiting ? `${s.waiting} posts waiting` : ""].filter(Boolean);
+      const bits = [s.ids.length ? `${s.ids.length} findings in memory` : "nothing in memory yet", s.chosen ? `${s.chosen} chosen by you` : "", s.linkonly ? `${s.linkonly} held as a link only` : "",
+        s.unread ? `${s.unread} stored texts not read closely` : "", s.waiting ? `${s.waiting} posts waiting` : ""].filter(Boolean);
       return `<a class="lrow" href="#source/${enc(s.name)}"><span><b>${esc(s.name)}</b> <span class="pill ${ac}">${al}</span><br><span class="muted">${bits.join(" · ")}</span></span><span class="muted">›</span></a>`; }).join("") + `</div>`;
   }
   h += `<a class="btn light" href="#sources">Add, promote or remove sources</a>`;
@@ -287,10 +309,14 @@ async function screenSource(name) {
   frame({ title: s.name, small: true, sub: s.tier === "favorite" ? "★ Favorite" : "☆ Second favorite", back: "#people", tab: "und" });
   const byBody = U.bodies.map((b) => [b, new Set(b.subjects.flatMap((x) => x.ids).concat(b.unsorted).filter((i) => s.ids.includes(i))).size]).filter(([, n]) => n).sort((x, y) => y[1] - x[1]);
   let h = `<div class="card"><p><span class="pill ${ac}">${al}</span></p>${s.note ? `<p class="muted" style="margin-top:6px">${esc(s.note)}</p>` : ""}
-    <div class="stats"><div><b>${s.scanned}</b><span>items seen</span></div><div><b>${s.texts}</b><span>full texts stored</span></div><div><b>${s.unread}</b><span>of those not read closely</span></div><div><b>${s.ids.length}</b><span>findings in memory</span></div></div>
+    <div class="stats"><div><b>${s.held}</b><span>articles held</span></div><div><b>${s.texts}</b><span>full texts stored</span></div><div><b>${s.unread}</b><span>of those not read closely</span></div><div><b>${s.ids.length}</b><span>findings in memory</span></div></div>
+    <p class="muted" style="margin-top:8px">${s.scanned} collected automatically${s.chosen ? ` · ★ ${s.chosen} chosen by you` : ""}${s.scanned + s.chosen > s.held ? ` · ${s.scanned + s.chosen - s.held} arrived both ways and count once` : ""}</p>
+    ${s.linkonly ? `<p style="margin-top:8px"><span class="pill red">${s.linkonly} held as a link only</span>You saved ${s.linkonly === 1 ? "it" : "them"}, but the site refused the app, so the text is not held. Open ${s.linkonly === 1 ? "it" : "one"} below to paste its text.</p>` : ""}
     ${s.waiting ? `<p style="margin-top:8px"><span class="pill amber">${s.waiting} posts collected and waiting</span>${s.waiting_text} with full text. Filing them costs a few cents of scoring and starts only when you say.</p>` : ""}
     ${s.paid ? `<p class="muted" style="margin-top:6px">${s.paid} posts are for paying subscribers only and cannot be read.</p>` : ""}
     ${s.last ? `<p class="muted" style="margin-top:6px">Most recent item: ${esc(s.last)}</p>` : ""}</div>`;
+  const mine = (U.picks || []).filter((p) => s.picks.includes(p.slug));
+  if (mine.length) h += sect(`★ Chosen by you (${mine.length})`) + `<div class="card list">${mine.map((p) => pickRow(p, { noSource: true })).join("")}</div>`;
   if (s.people.length) h += sect("People heard through this source") + `<div class="wrap">${s.people.map(([n, c]) => `<a class="chip" href="#expert/${enc(n)}">${esc(n)} <b>${c}</b></a>`).join("")}</div>`;
   if (byBody.length) h += sect("Where its contribution sits") + `<div class="wrap">${byBody.map(([b, n]) => `<a class="chip" href="#body/${b.id}">${esc(b.name)} <b>${n}</b></a>`).join("")}</div>`;
   h += sect(`What it has contributed (${s.ids.length})`) + (s.ids.length ? `<div class="card">${more(U, s.ids, 12, { clip: 220 })}</div>` : `<div class="empty">Nothing from this source has been read closely yet.</div>`);
@@ -303,10 +329,12 @@ async function screenExpert(name) {
   const e = U.experts.find((x) => x.name === decodeURIComponent(name || ""));
   if (!e) return screenPeople("v=experts");
   frame({ title: e.name, small: true, sub: `${plural(e.ids.length, "finding")}${e.via.length ? " · via " + e.via.join(", ") : ""}`, back: "#people?v=experts", tab: "und" });
+  const wrote = (U.picks || []).filter((p) => (e.picks || []).includes(p.slug));
   const byBody = U.bodies.map((b) => [b, new Set(b.subjects.flatMap((x) => x.ids).concat(b.unsorted).filter((i) => e.ids.includes(i))).size]).filter(([, n]) => n).sort((x, y) => y[1] - x[1]);
   let h = `<div class="wrap">${byBody.map(([b, n]) => `<a class="chip" href="#body/${b.id}">${esc(b.name)} <b>${n}</b></a>`).join("")}</div>`;
   for (const [g, label] of GROUPS) { const mine = e.ids.filter((i) => U.findings[i] && U.findings[i].g === g);
     if (mine.length) h += sect(`${label} (${mine.length})`) + `<div class="card">${more(U, mine, 10)}</div>`; }
+  if (wrote.length) h += sect(`★ Reports you chose by this author (${wrote.length})`, e.ids.length ? "" : "Nothing in memory is credited to this name yet. Findings drawn from these reports are listed on each report's page.") + `<div class="card list">${wrote.map((p) => pickRow(p)).join("")}</div>`;
   const unread = U.sources.filter((s) => e.via.includes(s.name) && (s.unread || s.waiting));
   if (unread.length) h += `<div class="card"><div class="kicker">Not yet read</div>${unread.map((s) => `<p class="muted">${esc(s.name)}: ${[s.unread ? `${s.unread} stored texts not read closely` : "", s.waiting ? `${s.waiting} posts waiting` : ""].filter(Boolean).join(", ")}</p>`).join("")}</div>`;
   h += askLink(`What would ${e.name} make of `, "Consult with this person's work in view");
@@ -329,12 +357,77 @@ async function screenResearch() {
   const wait = U.sources.filter((s) => s.waiting || s.unread).sort((x, y) => (y.waiting + y.unread) - (x.waiting + x.unread));
   h += sect("Collected but not yet read closely", "Material already in hand from your curated sources.");
   h += `<div class="card list">${wait.map((s) => `<a class="lrow" href="#source/${enc(s.name)}"><span><b>${esc(s.name)}</b><br><span class="muted">${[s.waiting ? `${s.waiting} posts waiting to be filed` : "", s.unread ? `${s.unread} stored texts not read closely` : ""].filter(Boolean).join(" · ")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  const noText = (U.picks || []).filter((p) => !p.text), pickUnread = (U.picks || []).filter((p) => p.text && !p.read);
+  if (noText.length || pickUnread.length) h += sect("Reports you chose") + `<div class="card list">${noText.length ? `<a class="lrow" href="#people?v=picks"><span><b>${plural(noText.length, "report")} held as a link only</b><br><span class="muted">Saved by you, but the site refused the app. The text still has to be added.</span></span><span class="muted">›</span></a>` : ""}${pickUnread.length ? `<a class="lrow" href="#people?v=picks"><span><b>${plural(pickUnread.length, "report")} not yet read closely</b><br><span class="muted">These are read before anything collected automatically.</span></span><span class="muted">›</span></a>` : ""}</div>`;
   h += `<a class="btn light" href="#threads">Assessments</a><a class="btn light" href="#chokepoints">Chokepoints</a><a class="btn light" href="#findings">Memory</a>`;
   view(h);
 }
+
+// ---------- a report the owner saved ----------
+async function screenPick(slugArg) {
+  const slug = decodeURIComponent(slugArg || "");
+  frame({ title: "Saved report", small: true, back: "#saved", tab: "briefs" });
+  const [t, U] = await Promise.all([fileText(`data/library/${slug}.md`), loadU().catch(() => null)]);
+  if (!t) return view(`<div class="empty">Not found. It may still be saving: try again in a minute.</div>`);
+  const meta = (t.match(/^---\n([\s\S]*?)\n---/) || [])[1] || "";
+  const get = (k) => ((meta.match(new RegExp(`^${k}: (.*)$`, "m")) || [])[1] || "").replace(/^['"]|['"]$/g, "");
+  const p = U && (U.picks || []).find((x) => x.slug === slug);
+  frame({ title: (p && p.title) || get("title") || "Saved report", sub: `★ chosen by you · saved ${get("saved")}`, small: true, back: "#saved", tab: "briefs" });
+  let h = "";
+  if (p) {
+    const cur = U.sources.map((x) => x.name).sort((a, b) => a.localeCompare(b));
+    h += `<div class="card"><div class="kicker">Where this is from</div>
+      <p><b>${esc(p.source || "Source not known")}</b> <span class="muted">(${HOW[p.how] || p.how})</span></p>
+      <p class="muted" style="margin-top:4px">${p.author ? "By " + esc(p.author) : "Author not recorded"}</p>
+      <p style="margin-top:8px">${pickPills(p)}</p>
+      ${p.curated ? `<a class="chip" style="margin-top:8px" href="#source/${enc(p.curated)}">See ${esc(p.curated)}</a>` : ""}
+      <details class="fold" style="margin-top:10px"><summary>Correct the source or author</summary>
+        <label class="lbl">Source</label>
+        <select id="attrSrc" class="field"><option value="">Leave as it is</option>${cur.map((n) => `<option${n === p.curated ? " selected" : ""}>${esc(n)}</option>`).join("")}<option value="__auto">Work it out from the web address again</option></select>
+        <input type="text" id="attrOther" placeholder="Or type another publisher" style="margin-top:8px">
+        <label class="lbl">Author</label>
+        <input type="text" id="attrAuthor" value="${esc(p.author)}" placeholder="Names, separated by semicolons">
+        <button class="btn" data-act="lib-attr" data-key="${esc(slug)}" data-was="${esc(p.curated)}" data-author="${esc(p.author)}">Save correction</button>
+      </details></div>`;
+    if (!p.text) h += `<div class="card alert"><div class="kicker">Only the link is held</div>
+      <p class="muted">The site refused the app, so the article cannot be searched, read closely or used in research. Open the original, copy the whole article, and paste it here. Nothing is spent.</p>
+      <textarea class="field" id="libPaste" rows="6" placeholder="Paste the article's text"></textarea>
+      <button class="btn" data-act="lib-text" data-key="${esc(slug)}">Add the text</button></div>`;
+    else if (p.from) h += `<p class="muted" style="margin:0 4px 10px">Text ${esc(p.from)}.</p>`;
+    if (p.ids.length) h += sect(`What has been drawn from it (${p.ids.length})`) + `<div class="card">${more(U, p.ids, 8, { clip: 220 })}</div>`;
+    else if (p.text && p.read) h += `<p class="muted" style="margin:0 4px 10px">Read closely, but nothing from it passed the checks to be kept in memory.</p>`;
+  }
+  h += `${get("url") ? `<a class="btn light" target="_blank" rel="noopener" href="${esc(get("url"))}">Open original ↗</a>` : ""}
+    <button class="btn light" data-act="unsave" data-key="${esc(slug)}">Remove from library</button>
+    ${p && p.text ? askLink(`Drawing on the report "${p.title.slice(0, 100)}": `, "Consult with this report in view") : ""}
+    <div class="card md" style="margin-top:12px">${md(stripFront(t).slice(0, 60000))}</div>`;
+  view(h);
+}
+
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]"); if (!el) return;
+  const a = el.dataset.act;
+  if (a !== "lib-attr" && a !== "lib-text") return;
+  try {
+    if (a === "lib-attr") {
+      const sel = $("#attrSrc").value, other = $("#attrOther").value.trim(), author = $("#attrAuthor").value.trim();
+      const lines = [];
+      if (other) lines.push(`source: ${other}`); else if (sel === "__auto") lines.push("source:"); else if (sel && sel !== el.dataset.was) lines.push(`source: ${sel}`);
+      if (author !== el.dataset.author) lines.push(`author: ${author}`);
+      if (!lines.length) return toast("Nothing changed.");
+      el.disabled = true; await cmd(`/attribute ${el.dataset.key}\n${lines.join("\n")}`, "Corrected. Counts update in about a minute."); S.und = null;
+    }
+    if (a === "lib-text") {
+      const text = $("#libPaste").value.trim();
+      if (text.length < 300) return toast("That looks too short to be the article.");
+      el.disabled = true; await cmd(`/save text ${el.dataset.key}\n${text.slice(0, 60000)}`, text.length > 60000 ? "Added the first 60,000 characters. It updates in about a minute." : "Added. It updates in about a minute."); S.und = null;
+    }
+  } catch (e) { el.disabled = false; toast(String(e.message || e)); }
+});
 
 Object.assign(EXTRA_ROUTES, {
   understanding: () => screenUnderstanding(), body: (arg, q) => screenBody(arg, q), subject: (arg, q) => screenSubject(arg, q), tech: (arg) => screenTech(arg),
   f: (arg) => screenFinding(arg), assets: () => screenAssets(), asset: (arg) => screenAsset(arg),
   people: (arg, q) => screenPeople(q), source: (arg) => screenSource(arg), expert: (arg) => screenExpert(arg), research: () => screenResearch(),
+  lib: (arg) => screenPick(arg),
 });
