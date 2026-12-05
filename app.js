@@ -434,7 +434,7 @@ function screenSetup(err) {
   view(`<div class="card"><div class="kicker">Step 1 · create a key on GitHub</div>
     <p>Open the link below, sign in, and create a <b>fine-grained token</b>:</p>
     <ul style="padding-left:18px;margin:8px 0"><li>Name: <b>Intel app</b> · Expiration: 1 year</li><li>Repository access: <b>Only select repositories</b> → <b>${esc(DEFAULT_REPO.split("/")[1])}</b></li>
-    <li>Permissions → Repository: <b>Contents: Read-only</b> and <b>Issues: Read and write</b></li></ul>
+    <li>Permissions → Repository: <b>Contents: Read-only</b> and <b>Issues: Read and write</b></li><li>To upload PDFs from this phone, choose <b>Contents: Read and write</b> instead</li></ul>
     <a class="btn" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Create key on GitHub</a></div>
     <div class="card"><div class="kicker">Step 2 · paste it here</div>
     <input type="password" id="tok" placeholder="github_pat_…" autocomplete="off">
@@ -503,7 +503,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "14";
+const APP_V = "15";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });

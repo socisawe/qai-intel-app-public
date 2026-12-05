@@ -32,6 +32,11 @@ async function screenSaved() {
     <textarea class="field" id="libUrl" rows="3" placeholder="https://… (web page or PDF). Several? One per line, optionally followed by a note."></textarea><input type="text" id="libNote" placeholder="Why it matters (optional, for a single link)" style="margin-top:8px">
     <details class="fold" style="margin-top:8px"><summary>The site blocks the app? Paste the text too</summary><textarea class="field" id="libText" rows="5" placeholder="Optional, for a single link. Some sites (Substack, OECD pages) refuse the app. Paste the article here and it is saved with the link."></textarea></details>
     <button class="btn" data-act="lib-add">Save to library</button>
+    <details class="fold" style="margin-top:10px"><summary>Upload a PDF from this phone</summary>
+      <input type="file" id="libFile" accept="application/pdf,.pdf" style="margin-top:8px;font-size:15px;max-width:100%">
+      <input type="url" id="libFileLink" placeholder="Where it was published (link, optional)" style="margin-top:8px">
+      <p class="muted" style="margin-top:6px">Up to 20 MB. With the link, the report is filed under its source; without it, you can set the source afterwards. The “why it matters” note above is saved with it.</p>
+      <button class="btn" data-act="lib-upload">Upload PDF</button><p id="upMsg" class="muted" style="margin-top:8px"></p></details>
     <a class="btn light" href="#people?v=picks">Your picks by source</a>
     <p class="muted" style="margin-top:6px">To save a brief, alert or answer, tap ☆ on it.</p></div>`;
   h += lib.length ? lib.map((e) => `<a class="card" href="${e.issue ? `#read/${e.issue}` : `#lib/${encodeURIComponent(e.slug)}`}">

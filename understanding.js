@@ -410,8 +410,23 @@ async function screenPick(slugArg) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const a = el.dataset.act;
-  if (a !== "lib-attr" && a !== "lib-text" && a !== "lib-refetch") return;
+  if (a !== "lib-attr" && a !== "lib-text" && a !== "lib-refetch" && a !== "lib-upload") return;
   try {
+    if (a === "lib-upload") {
+      const f = $("#libFile").files[0], say = (t) => { $("#upMsg").textContent = t; };
+      if (!f) return toast("Choose a PDF first.");
+      if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") return toast("That is not a PDF.");
+      if (f.size > 20 * 1024 * 1024) return say(`That file is ${(f.size / 1048576).toFixed(0)} MB. The limit is 20 MB. If the report is online, save its link instead.`);
+      el.disabled = true; say("Uploading…");
+      const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => bad(new Error("Could not read the file.")); r.readAsDataURL(f); });
+      const name = `${new Date().toISOString().slice(0, 10)}-${f.name.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "report"}-${Date.now().toString(36).slice(-7)}.pdf`;
+      try { await gh(`${R()}/contents/data/uploads/${name}`, { method: "PUT", body: JSON.stringify({ message: `upload: ${f.name.slice(0, 80)}`, content: b64, branch: "main" }) }); }
+      catch (e) { el.disabled = false;
+        return say(/403|404/.test(String(e.message)) ? "Your key on this phone can read files but not add them. One-time change: on GitHub open Settings → Developer settings → Personal access tokens → Fine-grained tokens → your Intel app key → Permissions → Contents → Read and write → Update. Then upload again. If GitHub gives you a new key, paste it in under You." : `Upload failed: ${e.message}`); }
+      const link = $("#libFileLink").value.trim(), note = $("#libNote").value.trim();
+      await cmd(`/save file data/uploads/${name}${/^https?:\/\//.test(link) ? `\nlink: ${link}` : ""}${note ? `\nnote: ${note}` : ""}`, "Uploaded. It appears here in a minute or two.");
+      say("Uploaded. The text is being read out of it now; it appears below in a minute or two."); $("#libFile").value = ""; $("#libFileLink").value = ""; $("#libNote").value = ""; el.disabled = false; S.und = null;
+    }
     if (a === "lib-refetch") {
       const urls = ((S.und || {}).picks || []).filter((p) => p.cut).map((p) => p.url);
       if (!urls.length) return toast("Nothing to fetch.");
