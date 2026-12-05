@@ -20,7 +20,7 @@ function segs(items, on) {
   return `<div class="seg">${items.map(([h, l]) => `<a href="${h}" class="${h === on ? "on" : ""}">${l}</a>`).join("")}</div>`;
 }
 const briefSegs = (on) => segs([["#briefs", "All"], ["#saved", "★ Saved"], ["#search", "🔎 Search"]], on);
-const threadSegs = (on) => segs([["#threads", "Models"], ["#questions", "Questions"], ["#chokepoints", "Chokepoints"]], on);
+const threadSegs = (on) => segs([["#threads", "Models"], ["#questions", "Questions"], ["#chokepoints", "Chokes"], ["#findings", "Memory"]], on);
 
 // ---------- saved reports ----------
 async function screenSaved() {
@@ -219,7 +219,7 @@ function localSource(name, tier) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const a = el.dataset.act;
-  const known = ["lib-add", "unsave", "save", "q-add", "q", "inquire", "rate", "cp-add", "src", "src-add"];
+  const known = ["lib-add", "unsave", "save", "q-add", "q", "inquire", "rate", "cp-add", "src", "src-add", "finding", "ffilter"];
   if (!known.includes(a)) return;
   try {
     if (a === "lib-add") { const u = $("#libUrl").value.trim(); const n = (u.match(/https?:\/\/\S+/g) || []).length;
@@ -232,6 +232,8 @@ document.addEventListener("click", async (ev) => {
       toast(on ? "Removed from your library." : "Saved to your library and the knowledge base."); }
     if (a === "q-add") { const t = $("#newq").value.trim(); if (t.length < 8) return toast("Write the question first.");
       el.disabled = true; await cmd(`/q add ${t}`, "Added. It gets scored and ranked in about a minute."); $("#newq").value = ""; el.disabled = false; }
+    if (a === "finding") { el.disabled = true; await cmd(`/finding ${el.dataset.c}`, "Done. Memory updates in about a minute."); }
+    if (a === "ffilter") { S.ffilter = el.dataset.c; screenFindings(); }
     if (a === "q") { el.disabled = true; await cmd(`/q ${el.dataset.c}`, "Done. The order updates in about a minute."); }
     if (a === "inquire") { if (!confirm("Research this question now? About $1 from your research reserve, 3–6 minutes. The result arrives as a new issue in Briefs.")) return;
       el.disabled = true; await cmd(`/inquire ${el.dataset.q}`, "Research started. It will appear in Briefs."); }
@@ -250,7 +252,39 @@ document.addEventListener("click", async (ev) => {
 });
 
 // routes added to app.js's router
+// ---------- findings ledger (persistent memory) ----------
+async function screenFindings() {
+  await loadAll();
+  const F = (S.status || {}).findings || { total: 0, items: [], by_status: {} };
+  frame({ title: "Memory", sub: "What the app has learned and can reuse", tab: "threads" });
+  const SL = { verified: ["Confirmed by you", "green"], corroborated: ["Two sources agree", "green"], extracted: ["One source, unverified", "amber"],
+               unsourced: ["No source yet", "grey"], contested: ["Contested", "amber"] };
+  const filt = S.ffilter || "all";
+  let h = threadSegs("#findings");
+  if (!F.total) return view(h + `<div class="empty">Nothing stored yet. Research runs add findings here, each with the exact passage that supports it.</div>`);
+  h += `<div class="card"><div class="kicker">${F.total} findings</div><p class="muted" style="margin:4px 0 8px">Nothing here counts as established until two independent sources agree or you confirm it. Being reused does not raise trust.</p>` +
+    [["all", `All ${F.total}`]].concat(Object.keys(SL).filter((k) => F.by_status[k]).map((k) => [k, `${SL[k][0]} ${F.by_status[k]}`]))
+      .map(([k, l]) => `<button class="btn${filt === k ? "" : " light"}" data-act="ffilter" data-c="${k}" style="padding:6px 10px;font-size:13px">${esc(l)}</button>`).join("") + `</div>`;
+  const items = F.items.filter((f) => filt === "all" || f.status === filt);
+  h += items.map((f) => {
+    const [label, color] = SL[f.status] || [f.status, "grey"];
+    return `<div class="card"><div class="row"><span class="kicker" style="margin:0">${esc(f.kind)}${f.as_of ? ` · ${esc(f.as_of)}` : ""}</span><span class="pill ${color}">${esc(label)}</span></div>
+      <p style="margin:6px 0;font-size:15.5px">${esc(f.statement)}</p>
+      ${f.conditions ? `<p class="muted" style="margin:4px 0"><b>Holds when.</b> ${esc(f.conditions)}</p>` : ""}
+      ${f.attributed_to ? `<p class="muted" style="margin:4px 0">From: ${esc(f.attributed_to)}</p>` : ""}
+      ${(f.implications || []).map((i) => `<p class="muted" style="margin:4px 0">→ Thread ${i.thread}: ${esc(i.text)}</p>`).join("")}
+      ${(f.evidence || []).length ? `<details style="margin:4px 0"><summary class="muted">Evidence (${f.evidence.length})</summary>` + f.evidence.map((e) =>
+        `<p class="muted" style="margin:6px 0;border-left:3px solid #ddd;padding-left:8px">“${esc(e.quote)}”<br><a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.source || "source")}</a> ${esc(e.date || "")} · ${e.stance === "contradicts" ? "contradicts" : "supports"} · ${e.quote_checked ? "✓ quote found in source" : "quote not checked"}</p>`).join("") + `</details>` : ""}
+      <p class="muted" style="margin:4px 0">${esc(f.id)}${(f.threads || []).length ? ` · threads ${f.threads.join(", ")}` : ""} · given to ${f.offered} later investigations, used by ${f.cited}</p>
+      <div>${f.status === "verified" ? "" : `<button class="btn light" data-act="finding" data-c="verify ${f.id}">✓ I confirm this</button>`}
+        ${f.status === "contested" ? "" : `<button class="btn light" data-act="finding" data-c="contest ${f.id}">Doubtful</button>`}
+        <button class="btn light" data-act="finding" data-c="retract ${f.id}">Remove</button></div></div>`;
+  }).join("") || `<div class="empty">None in this group.</div>`;
+  view(h);
+}
+
 const EXTRA_ROUTES = {
+  findings: () => screenFindings(),
   saved: () => screenSaved(), lib: (arg) => screenLib(arg), doc: (arg) => screenDoc(arg),
   search: (arg, query) => screenSearch(new URLSearchParams(query || "").get("q") || ""),
   questions: () => screenQuestions(), chokepoints: () => screenChokepoints(), sources: () => screenSources(),

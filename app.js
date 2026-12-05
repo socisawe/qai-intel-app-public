@@ -80,6 +80,8 @@ const kind = (i) => {
   if (L.includes("inquiry")) return "inquiry";
   if (L.includes("dossier")) return "dossier";
   if (L.includes("primer")) return "primer";
+  if (L.includes("eval")) return "eval";
+  if (L.includes("findings")) return "memory";
   if (L.includes("health")) return "health";
   if (L.includes("thread")) return "thread";
   if (L.includes("run-failed")) return "failed";
@@ -167,8 +169,8 @@ async function screenToday() {
 async function screenBriefs() {
   frame({ title: "Briefs", sub: "Weekly briefs, inquiries and alerts", tab: "briefs" });
   await loadAll();
-  const items = S.issues.filter((i) => ["brief", "note", "inquiry", "dossier", "primer"].includes(kind(i)));
-  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry", dossier: "📚 Year in review", primer: "📄 Primer" };
+  const items = S.issues.filter((i) => ["brief", "note", "inquiry", "dossier", "primer", "eval", "memory"].includes(kind(i)));
+  const KL = { brief: "📰 Weekly brief", note: "⚡ Alert", inquiry: "🔎 Inquiry", dossier: "📚 Year in review", primer: "📄 Primer", eval: "🧪 Blind comparison", memory: "🧠 Memory" };
   if (!items.length) return view(briefSegs("#briefs") + `<div class="empty">No briefs yet. The first weekly brief arrives on Sunday, or run one from Today.</div>`);
   view(briefSegs("#briefs") + items.map((i) => `<a class="card" href="#read/${i.number}"><div class="list-item"><div>
       <div class="kicker">${KL[kind(i)]}${labels(i).includes("saved") ? " · ★" : ""} · ${fmtDate(i.created_at)}</div>
@@ -485,7 +487,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "9";
+const APP_V = "10";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
