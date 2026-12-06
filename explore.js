@@ -168,7 +168,8 @@ function fillStudies(U, query) {
     el.className = "fig";
     el.innerHTML = `<div class="fh">${esc(f.title)}</div>${DOMPurify.sanitize(f.svg, { USE_PROFILES: { svg: true } })}${f.note ? `<p class="fn">${esc(f.note)}</p>` : ""}`;
   });
-  document.querySelectorAll("#view [data-model]").forEach((el) => { const m = MODELS[el.dataset.model]; if (!m) return el.remove(); el.className = "model"; try { m(el); } catch (e) { console.error(e); el.remove(); } });
+  document.querySelectorAll("#view [data-model]").forEach((el) => { const m = MODELS[el.dataset.model], spec = (U.models || {})[el.dataset.model]; if (!m && !spec) return el.remove();
+    el.className = "model"; try { m ? m(el) : specModel(el, spec); } catch (e) { console.error(e); el.remove(); } });
   const want = new URLSearchParams(query || "").get("s"), el = want && document.getElementById(secId(want));
   if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("hl"); }
 }
@@ -227,6 +228,75 @@ const MODELS = {
     });
   },
 };
+
+// ---------- models described as data ----------
+// A study or an answer can carry a model as a small JSON description: inputs, arithmetic, what to show.
+// intel/models.py in the private repo checks each one and holds the same arithmetic and number formats.
+const MFUN = { min: Math.min, max: Math.max, abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, log2: Math.log2,
+  ceil: Math.ceil, floor: Math.floor, round: (x) => Math.floor(x + 0.5), pow: Math.pow, if: (c, a, b) => (c ? a : b) };
+function evalExpr(src, env) {
+  const s = String(src).trim(), re = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|(<=|>=|==|!=|[-+*\/^()<>,]))/y, toks = [];
+  while (re.lastIndex < s.length) { const m = re.exec(s); if (!m) throw new Error("cannot read expression"); toks.push(m[1] !== undefined ? ["num", m[1]] : m[2] !== undefined ? ["name", m[2]] : ["op", m[3]]); }
+  let pos = 0;
+  const peek = () => (pos < toks.length ? toks[pos] : ["end", ""]);
+  const take = (v) => { const t = peek(); if (v !== undefined && t[1] !== v) throw new Error(`expected ${v}`); pos += 1; return t; };
+  const compare = () => { let a = add(); while (["<", "<=", ">", ">=", "==", "!="].includes(peek()[1])) { const op = take()[1], b = add();
+    a = +({ "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b, "==": a === b, "!=": a !== b })[op]; } return a; };
+  const add = () => { let a = mul(); while (peek()[1] === "+" || peek()[1] === "-") a = take()[1] === "+" ? a + mul() : a - mul(); return a; };
+  const mul = () => { let a = unary(); while (peek()[1] === "*" || peek()[1] === "/") a = take()[1] === "*" ? a * unary() : a / unary(); return a; };
+  const unary = () => { if (peek()[1] === "-") { take(); return -unary(); } return power(); };
+  const power = () => { const a = atom(); if (peek()[1] === "^") { take(); return a ** unary(); } return a; };
+  const atom = () => { const [kind, v] = take();
+    if (kind === "num") return parseFloat(v);
+    if (kind === "name") {
+      if (peek()[1] === "(") { if (!Object.prototype.hasOwnProperty.call(MFUN, v)) throw new Error(`unknown function ${v}`);
+        take("("); const args = [compare()]; while (peek()[1] === ",") { take(); args.push(compare()); } take(")"); return +MFUN[v](...args); }
+      if (!Object.prototype.hasOwnProperty.call(env, v)) throw new Error(`unknown name ${v}`);
+      return +env[v]; }
+    if (v === "(") { const a = compare(); take(")"); return a; }
+    throw new Error(`unexpected ${v}`); };
+  const out = compare();
+  if (pos !== toks.length) throw new Error("unexpected end");
+  return out;
+}
+const supDigits = (e) => String(e).replace(/[-0-9]/g, (c) => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"["-0123456789".indexOf(c)]);
+function showNum(v, how, unit) {
+  const u = unit ? ` ${unit}` : "", g = (x, n) => String(+x.toPrecision(n)), a = Math.abs(v);
+  if (Number.isNaN(v)) return "–";
+  if (!Number.isFinite(v)) return v > 0 ? "no limit" : "none";
+  if (how === "int") return Math.round(v).toLocaleString("en-US") + u;
+  if (how === "pct") { const p = v * 100; return (Math.abs(p) >= 10 ? p.toFixed(0) : g(p, 2)) + "%"; }
+  if (how === "x") return (a >= 100 ? Math.round(v).toLocaleString("en-US") : g(v, 3)) + "×";
+  if (how === "money") { for (const [sc, n] of [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"], [1e3, "thousand"]]) if (a >= sc) return `$${g(v / sc, 3)} ${n}`; return `$${g(v, 3)}`; }
+  if (how === "time") { for (const [sc, n] of [[31557600, "years"], [86400, "days"], [3600, "hours"], [60, "minutes"], [1, "s"], [1e-3, "ms"], [1e-6, "µs"], [1e-9, "ns"]]) if (a >= sc * 0.9995) return `${g(v / sc, 3)} ${n}`;
+    return v === 0 ? "0 s" : `${g(v, 2)} s`; }
+  if (how === "sci" || (v !== 0 && (a >= 1e9 || a < 1e-3))) {
+    if (v === 0) return "0" + u;
+    let e = Math.floor(Math.log10(a) + 1e-12), m = v / 10 ** e;
+    if (Math.round(m * 10) / 10 >= 10) { m /= 10; e += 1; }
+    return (Math.abs(m - 1) < 0.05 ? `10${supDigits(e)}` : `${m.toFixed(1)}×10${supDigits(e)}`) + u; }
+  return (a >= 1000 ? Math.round(v).toLocaleString("en-US") : g(v, 3)) + u;
+}
+function specModel(el, spec) {
+  const ins = spec.inputs || [], fmt = Object.fromEntries(ins.map((i) => [i.id, [i.show, i.unit]]));
+  modelUI(el, /^model/i.test(spec.title || "") ? spec.title : `Model: ${spec.title || ""}`, ins.map((i) => [i.id, i.label, i.min, i.max, i.value, i.step]), (raw) => {
+    const env = {}, labels = {};
+    for (const i of ins) { env[i.id] = i.scale === "log10" ? 10 ** raw[i.id] : raw[i.id]; labels[i.id] = showNum(env[i.id], i.show, i.unit); }
+    let html;
+    try {
+      for (const [k, e] of spec.let || []) env[k] = evalExpr(e, env);
+      const rows = (spec.outputs || []).map((o) => `<div class="row mo"><span>${esc(o.label)}</span><b>${esc(showNum(evalExpr(o.value, env), o.show, o.unit))}</b></div>`).join("");
+      const text = String(spec.text || "").replace(/\{(\w+)(?::(\w+))?\}/g, (_, n, how) => (Object.prototype.hasOwnProperty.call(env, n) ? showNum(env[n], how || (fmt[n] || ["num"])[0], how ? "" : (fmt[n] || ["", ""])[1]) : ""));
+      html = rows + (text ? `<p>${esc(text)}</p>` : "");
+    } catch (e) { html = `<p class="muted">The model cannot be worked at these settings.</p>`; }
+    return { labels, html: html + (spec.note ? `<p class="muted">${esc(spec.note)}</p>` : "") };
+  });
+}
+// Answers carry a model as a fenced block; md() turns it into .model[data-spec], and this fills it in wherever it appears.
+function initModels(root) {
+  (root || document).querySelectorAll(".model[data-spec]:not([data-on])").forEach((el) => { el.dataset.on = "1";
+    try { specModel(el, JSON.parse(el.dataset.spec)); } catch (e) { console.error(e); el.hidden = true; } });
+}
 
 // ---------- home ----------
 async function exploreHome() {

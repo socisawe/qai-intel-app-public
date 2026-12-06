@@ -352,6 +352,14 @@ async function screenResearch() {
   const qs = (st.questions || []).filter((q) => q.status !== "answered").slice(0, 5);
   let h = threadSegs("#research");
   h += `<div class="card"><div class="row"><span class="kicker" style="margin:0">Your research reserve</span><b>${money((b.user_cap || 0) - (b.user_spent || 0))} left</b></div><p class="muted" style="margin-top:4px">Nothing here starts on its own. Research and close reading spend from this reserve only when you start them.</p></div>`;
+  const ag = U.agenda || {};
+  if ((ag.areas || []).length) {
+    h += sect("Expertise to build", ag.note || "");
+    h += `<div class="card ag">${ag.areas.map((a) => `<details class="fold"><summary><b>${esc(a.name)}</b> <span class="pill ${a.status === "studied" ? "green" : a.status === "partial" ? "amber" : "grey"}">${a.status === "studied" ? "studied" : a.status === "partial" ? "partly held" : "not yet studied"}</span><br><span class="muted">${esc(a.held || "")}</span></summary>
+      ${(a.studies || []).length ? `<div class="wrap" style="margin:8px 0">${a.studies.map((s) => `<a class="chip" href="#${esc(s.href)}">${esc(s.title)}</a>`).join("")}</div>` : ""}
+      ${a.limits ? `<p class="muted" style="margin:6px 0">Still thin: ${esc(a.limits)}</p>` : ""}
+      ${(a.next || []).map((n) => `<p class="q"><b>${esc(n.title)}</b><br><span class="muted">${esc(n.why || "")}</span></p>`).join("")}</details>`).join("")}</div>`;
+  }
   h += sect("Open questions, highest value first");
   h += `<div class="card">${qs.map((q) => `<p class="q"><span class="muted">${esc(q.id)}</span> ${esc(q.plain || q.text)}</p>`).join("") || `<p class="muted">None open.</p>`}<a class="btn light" href="#questions">All questions</a></div>`;
   h += sect("What each asset needs next", "The reading and research that would make each instrument more capable.");

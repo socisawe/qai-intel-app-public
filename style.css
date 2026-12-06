@@ -209,6 +209,8 @@ select.field{width:100%;margin:0;padding:10px}
 .fig{margin:14px 0}.fig .fh{font-size:13.5px;font-weight:650;margin-bottom:6px}.fig .fn{font-size:12.5px;color:#6e6e73;margin-top:4px;line-height:1.4}
 .fig text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}.fig text.in{stroke:none}
 .model{background:#f6f5f1;border-radius:12px;padding:12px;margin:14px 0}.model .slider{margin-top:6px}.model .mout{margin-top:8px;font-size:14px;line-height:1.45}.model .mout p{margin:6px 0}
+.model .mo{padding:5px 0;border-top:1px solid #e7e5dd;font-size:14px}.model .mo b{text-align:right;margin-left:12px;white-space:nowrap}
+.md .fig{margin:14px 0}.ag details.fold{padding:9px 0;border-top:1px solid #eee}.ag details.fold:first-child{border-top:0;padding-top:0}.ag summary{line-height:1.45}
 .model .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#6e6e73}.model .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .lrow .st{font-size:12.5px;color:#1e4fa3;line-height:1.35}
 .acct .md details.pt{margin:0;border:0;border-top:1px solid #f0f0f2;border-radius:0;background:none;padding:9px 0}.acct .md details.pt>summary{list-style:none;cursor:pointer;line-height:1.45;font-weight:400;color:inherit;padding:0;background:none}

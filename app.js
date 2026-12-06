@@ -22,6 +22,8 @@ function md(text) {
   const box = document.createElement("div");
   box.innerHTML = clean;
   box.querySelectorAll("a[href]").forEach((a) => { if (!a.getAttribute("href").startsWith("#")) { a.target = "_blank"; a.rel = "noopener noreferrer"; } });
+  // an interactive model arrives as a fenced block of JSON; initModels (explore.js) turns the placeholder into sliders
+  box.querySelectorAll("pre > code.language-model").forEach((c) => { const d = document.createElement("div"); d.className = "model"; d.dataset.spec = c.textContent; c.parentElement.replaceWith(d); });
   return box.innerHTML;
 }
 
@@ -146,6 +148,7 @@ function frame({ title, sub = "", back = "", small = false, tab }) {
   window.scrollTo(0, 0);
 }
 const view = (html) => { $("#view").innerHTML = html; };
+new MutationObserver(() => initModels($("#view"))).observe($("#view"), { childList: true, subtree: true });
 
 // ---------- screens ----------
 async function screenToday() {
