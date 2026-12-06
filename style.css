@@ -41,7 +41,7 @@ nav#tabs a.on .ic{filter:none;opacity:1}
 .md code{background:#f2f2f4;padding:1px 4px;border-radius:4px;font-size:13px}
 .md pre{background:#f2f2f4;padding:10px;border-radius:8px;overflow-x:auto;font-size:12px}
 .md table{border-collapse:collapse;font-size:13px;display:block;overflow-x:auto}
-.md td,.md th{border:1px solid #e2e2e6;padding:4px 6px}
+.md td,.md th{border:1px solid #e2e2e6;padding:4px 6px;vertical-align:top;overflow-wrap:normal;word-break:normal;min-width:5.5em}
 .md details{background:#f7f7f5;border-radius:10px;padding:10px 12px;margin:10px 0}
 .md summary{font-weight:600;cursor:pointer}
 .md sub{font-size:12px;color:#8e8e93}

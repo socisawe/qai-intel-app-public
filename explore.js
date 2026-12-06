@@ -128,6 +128,7 @@ async function exploreHome() {
     <br><span class="muted">${(b.areas || []).map((a) => esc(a.name)).join(" · ")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
   h += sect("Data and models", "Working instruments built from earlier research. You can explore them; the model can use them.");
   h += U.assets.slice(0, 3).map(assetCard).join("") + `<a class="card link" href="#assets">All ${U.assets.length} assets ›</a>`;
+  if ((U.readings || []).length) h += sect("Readings and investigations") + `<a class="card link" href="#readings">${plural(U.readings.filter((r) => r.kind === "investigation").length, "investigation")} and ${plural(U.readings.filter((r) => r.kind !== "investigation").length, "close reading")}, by subject ›</a>`;
   h += sect("Living assessments");
   h += `<a class="card link" href="#threads">${(S.threads || []).length} standing questions, each with a current position, its assumptions and dated expectations ›</a>`;
   h += sect("Sources and experts");
@@ -159,6 +160,8 @@ async function exploreBody(id, query) {
     const as = U.assets.filter((a) => b.assets.includes(a.id)), ms = (S.threads || []).filter((m) => b.threads.includes(m.id));
     if (as.length || ms.length) h += sect("Instruments and assessments") + `<div class="card list">${as.map((a) => `<a class="lrow" href="#asset/${a.id}"><span><b>${esc(a.name)}</b><br><span class="muted">${esc(a.purpose)}</span></span><span class="muted">›</span></a>`).join("")}
       ${ms.map((m) => `<a class="lrow" href="#thread/${m.id}"><span><span class="muted">Living assessment</span><br>${esc(m.question)}</span><span class="muted">›</span></a>`).join("")}</div>`;
+    const rb = readingsOn(U, b.id);
+    if (rb.length) h += `<a class="card link" href="#readings?on=${b.id}">Readings and investigations on this body (${rb.length}) ›</a>`;
     const qs = ((S.status || {}).questions || []).filter((q) => b.questions.includes(q.id));
     if (qs.length) h += `<details class="fold"><summary class="sect">Research questions in progress (${qs.length})</summary><div class="card">${qs.map((q) => `<p class="q"><span class="muted">${esc(q.id)}</span> ${esc(q.plain || q.text)}</p>`).join("")}<a class="btn light" href="#questions">All questions</a></div></details>`;
     if (b.experts.length) h += `<details class="fold"><summary class="sect">People and sources behind this</summary><div class="wrap">${b.experts.map(([n, c]) => `<a class="chip" href="#expert/${enc(n)}">${esc(n)} <b>${c}</b></a>`).join("")}</div>
@@ -215,6 +218,8 @@ async function exploreSubject(arg, query) {
   let h = `<p class="lede">${esc(s.line)}</p>`;
   if (s.points.length) h += sect("What we have learned") + pointsCard(U, s.points);
   h += viewsHTML(U, s.views, "sv");
+  const rs = readingsOn(U, `${bid}/${sid}`);
+  if (rs.length) h += sect(`Readings (${rs.length})`) + readingRows(rs);
   if (!ids.length && !s.points.length) h += `<div class="empty">Nothing of our own is held on this yet. Consult can still explain it from general knowledge, and will say that is what it is doing.</div>`;
   for (const [g, label, note] of GROUPS) { const mine = ids.filter((i) => U.findings[i] && U.findings[i].g === g);
     if (mine.length) h += sect(`${label} (${mine.length})`, note) + `<div class="card">${more(U, mine, 6)}</div>`; }
@@ -226,4 +231,55 @@ async function exploreSubject(arg, query) {
   view(h); runViews();
 }
 
-Object.assign(EXTRA_ROUTES, { understanding: () => exploreHome(), body: (arg, q) => exploreBody(arg, q), area: (arg, q) => exploreArea(arg, q), subject: (arg, q) => exploreSubject(arg, q) });
+// ---------- readings and investigations ----------
+// Close readings of single sources, and the app's own investigations across many. Listed from the
+// Understanding index; the text itself is fetched only when one is opened.
+function subjectNames(U) {
+  const m = {};
+  for (const b of U.bodies) for (const a of b.areas || []) for (const s of a.subjects) m[`${b.id}/${s.id}`] = [b, s];
+  return m;
+}
+const READ_KIND = { investigation: ["Investigation", "purple"], reading: ["Reading", "blue"] };
+function readingRows(list) {
+  return `<div class="card list">${list.map((r) => { const [k, c] = READ_KIND[r.kind] || READ_KIND.reading;
+    const by = r.kind === "investigation" ? "" : r.authors.split(/[.;]/)[0];
+    return `<a class="lrow" href="#reading/${enc(r.slug)}"><span><b>${esc(r.title)}</b><br><span class="muted"><span class="pill ${c}">${k}</span> ${esc(by.length > 60 ? by.slice(0, 58) + "…" : by)}${r.published ? (by ? " · " : "") + esc(String(r.published).slice(0, 7)) : ""}</span></span><span class="muted">›</span></a>`; }).join("")}</div>`;
+}
+const readingsOn = (U, key) => (U.readings || []).filter((r) => !key || r.bears_on.some((x) => x === key || x.startsWith(key + "/")))
+  .sort((x, y) => (x.kind === y.kind ? String(y.published).localeCompare(String(x.published)) : x.kind === "investigation" ? -1 : 1));
+
+async function screenReadings(_, query) {
+  const U = await loadU();
+  const on = new URLSearchParams(query || "").get("on") || "", names = subjectNames(U);
+  const b = on && U.bodies.find((x) => x.id === on.split("/")[0]), sub = names[on];
+  frame({ title: "Readings", small: true, sub: sub ? `On ${sub[1].name}` : b ? `On ${b.name}` : "Close readings of single sources, and the app's investigations across many", back: sub ? `#subject/${on.replace("/", ".")}` : b ? `#body/${b.id}` : "#understanding", tab: "und" });
+  const list = readingsOn(U, on);
+  if (!list.length) return view(`<div class="empty">No readings bear on this yet.</div>`);
+  const inv = list.filter((r) => r.kind === "investigation"), rd = list.filter((r) => r.kind !== "investigation");
+  let h = "";
+  if (inv.length) h += sect(`Investigations (${inv.length})`, "The app's own analyses across many sources. Each labels what is established and what is its own inference.") + readingRows(inv);
+  if (rd.length) h += sect(`Readings (${rd.length})`, "One source each, read closely. The author's argument, with the app's notes marked as such.") + readingRows(rd);
+  if (!on) {
+    const used = U.bodies.filter((x) => readingsOn(U, x.id).length);
+    h += sect("By body") + `<div class="wrap">${used.map((x) => `<a class="chip" href="#readings?on=${x.id}">${esc(x.name)} <b>${readingsOn(U, x.id).length}</b></a>`).join("")}</div>`;
+  }
+  view(h);
+}
+
+async function screenReading(slug) {
+  const U = await loadU();
+  const r = (U.readings || []).find((x) => x.slug === slug);
+  if (!r) return screenReadings();
+  const [k] = READ_KIND[r.kind] || READ_KIND.reading, names = subjectNames(U);
+  frame({ title: r.title, small: true, sub: `${k}${r.published ? " · " + String(r.published).slice(0, 10) : ""}`, back: "#readings", tab: "und" });
+  view(`<div class="empty">Opening…</div>`);
+  const t = await fileText(`data/${r.kind === "investigation" ? "investigations" : "readings"}/${slug}.md`);
+  const chips = r.bears_on.map((x) => names[x] ? `<a class="chip" href="#subject/${x.replace("/", ".")}">${esc(names[x][1].name)}</a>` : "").join("");
+  view(`${r.kind === "investigation" ? "" : `<p class="muted" style="margin:4px 6px">${esc(r.authors)}${r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">Original ›</a>` : ""}</p>`}
+    ${t ? `<div class="card md">${md(stripFront(t))}</div>` : `<div class="empty">The text could not be opened.</div>`}
+    ${chips ? sect("Bears on") + `<div class="wrap">${chips}</div>` : ""}
+    ${askLink(`Drawing on "${r.title}": `, "Consult on this")}`);
+}
+
+Object.assign(EXTRA_ROUTES, { understanding: () => exploreHome(), body: (arg, q) => exploreBody(arg, q), area: (arg, q) => exploreArea(arg, q), subject: (arg, q) => exploreSubject(arg, q),
+  readings: (arg, q) => screenReadings(arg, q), reading: (arg) => screenReading(decodeURIComponent(arg || "")) });

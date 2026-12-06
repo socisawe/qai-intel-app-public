@@ -51,18 +51,39 @@ async function fileJSON(path) {
   return t ? JSON.parse(t) : null;
 }
 
+// GitHub returns at most 100 issues a page; keep reading pages until a short one (up to 2,000 issues).
+async function allIssues() {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const batch = await gh(`${R()}/issues?state=all&per_page=100&page=${page}`);
+    out.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
+// The cache only speeds up the next start. Phone storage is small, so if the full copy does not fit,
+// keep a lighter one, and if even that fails, keep none. Never let caching break loading.
+function saveCache() {
+  const slim = (S.issues || []).map((i) => ({ ...i, body: String(i.body || "").slice(0, 600) }));
+  for (const c of [{ issues: S.issues, status: S.status, threads: S.threads }, { issues: slim, status: S.status, threads: [] }]) {
+    try { localStorage.setItem("intel.cache", JSON.stringify({ ...c, at: S.loadedAt })); return; } catch (_) { /* too large: try lighter */ }
+  }
+  try { localStorage.removeItem("intel.cache"); } catch (_) { /* nothing more to do */ }
+}
+
 async function loadAll(force = false) {
   if (!force && S.issues && Date.now() - S.loadedAt < 60000) return;
   const btn = $("#refresh"); btn.classList.add("spin");
   try {
     const [issues, status, threads] = await Promise.all([
-      gh(`${R()}/issues?state=all&per_page=100`),
+      allIssues(),
       fileJSON("data/status.json").catch(() => null),
       fileJSON("threads/index.json").catch(() => null),
     ]);
     S.issues = issues.filter((i) => !i.pull_request);
     S.status = status; S.threads = threads || []; S.loadedAt = Date.now(); S.comments = {};
-    localStorage.setItem("intel.cache", JSON.stringify({ issues: S.issues, status, threads: S.threads, at: S.loadedAt }));
+    saveCache();
   } finally { btn.classList.remove("spin"); }
 }
 
@@ -199,6 +220,7 @@ async function screenRead(n, wantReply) {
   S.shareText = plainText(i.body); S.shareTitle = i.title;
   view(`<button class="btn light" data-act="save" data-n="${i.number}" data-on="${saved ? 1 : 0}" style="margin:0 0 10px">${saved ? "★ Saved" : "☆ Save to library"}</button>
     <button class="btn${k === "primer" ? "" : " light"}" data-act="share" style="margin:0 0 10px">↗ Share as text</button>
+    ${k === "failed" && i.state === "open" ? `<button class="btn light" data-act="checked" data-n="${i.number}" style="margin:0 0 10px">✓ Checked: close this</button>` : ""}
     <div class="card md">${md(i.body)}</div><div id="conv"></div>`);
   await renderConversation(i.number, false);
   composer(i.number, wantReply ? "Your answer…" : "Reply, ask, or challenge this…");
@@ -412,14 +434,13 @@ async function screenYou() {
   h += `<div class="card"><div class="kicker">🩺 Health</div>` + ["daily", "weekly", "health"].map((j) => { const x = jobs[j];
       return `<p>${x ? (x.last_ok ? "✅" : "❌") : "⏳"} ${j}: ${x && x.last_success ? ago(x.last_success) : "not yet"}</p>`; }).join("") +
     ((st.unreachable || []).length ? `<p>⚠️ ${(st.unreachable || []).length} feeds blocked · covered by weekly search</p>` : "") +
+    (S.issues || []).filter((i) => kind(i) === "failed" && i.state === "open").slice(0, 5).map((i) => `<p>⚠️ <a href="#read/${i.number}">${esc(i.title)}</a></p>`).join("") +
     (st.generated_at ? `<p class="muted">status as of ${ago(st.generated_at)}</p>` : "") + `</div>`;
-  const fc = st.forecasts || {};
   const favs = (st.sources || []).filter((x) => x.tier === "favorite").length, secs = (st.sources || []).filter((x) => x.tier === "second").length;
   h += `<a class="card" href="#sources" style="display:block"><div class="row"><span><div class="kicker" style="margin:0">📚 Sources</div><p style="margin-top:4px">${favs} favorites · ${secs} second favorites</p></span><span class="muted">Manage ›</span></div></a>`;
   h += `<a class="card link" href="#people">What each source and expert has contributed, and how well the app can reach them ›</a>`;
   const ex = st.exploration || {};
   h += `<div class="card"><div class="kicker">🧭 Exploration slot</div><p class="muted">${ex.found ? `${ex.used} of ${ex.found} finds from outside your usual sources made it into a brief (${Math.round(100 * (ex.rate || 0))}%) over ${ex.weeks} week${ex.weeks > 1 ? "s" : ""}.` : "Starts with the next weekly brief."}</p></div>`;
-  h += `<div class="card"><div class="kicker">📈 Track record</div><div class="row"><span>Forecasts logged</span><b>${fc.total || 0}</b></div><div class="row"><span>Resolved</span><b>${(fc.resolved || []).length}</b></div></div>`;
   h += `<div class="card"><div class="kicker">Actions</div><button class="btn" data-act="weekly">Run weekly brief now (≈ $2)</button>
     <a class="btn light" target="_blank" rel="noopener" href="https://github.com/${repo()}/blob/main/01-profile.md">Edit my profile</a>
     <a class="btn light" target="_blank" rel="noopener" href="https://github.com/${repo()}/blob/main/config/feeds.yaml">Edit sources</a>
@@ -455,6 +476,8 @@ document.addEventListener("click", async (ev) => {
       el.disabled = true; await postComment(await healthIssue(), "/weekly"); toast("Weekly brief started. It will appear in Briefs in 5–10 minutes.", 4500); }
     if (act === "accept") { el.disabled = true; const n = await threadIssue(el.dataset.t, true); await postComment(n, `/update ${el.dataset.t} accept`); toast("Sent. The model updates in about a minute."); startWaiting(n); }
     if (act === "focus-correct") $("#correct").focus();
+    if (act === "checked") { el.disabled = true; await gh(`${R()}/issues/${el.dataset.n}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) });
+      const i = (S.issues || []).find((x) => x.number === +el.dataset.n); if (i) i.state = "closed"; toast("Closed."); location.hash = "#you"; }
     if (act === "primer") { el.disabled = true; const n = await threadIssue(el.dataset.t, true); await postComment(n, `/primer ${el.dataset.t}`); toast("Sent. The primer arrives in Briefs in about two minutes."); startWaiting(n); }
     if (act === "share") {
       const text = S.shareText || "";
@@ -503,7 +526,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "16";
+const APP_V = "17";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
