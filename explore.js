@@ -171,7 +171,7 @@ function fillStudies(U, query) {
   document.querySelectorAll("#view [data-model]").forEach((el) => { const m = MODELS[el.dataset.model], spec = (U.models || {})[el.dataset.model]; if (!m && !spec) return el.remove();
     el.className = "model"; try { m ? m(el) : specModel(el, spec); } catch (e) { console.error(e); el.remove(); } });
   const want = new URLSearchParams(query || "").get("s"), el = want && document.getElementById(secId(want));
-  if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("hl"); }
+  if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("lit"); }  // not "hl": that class belongs to the risk grid's labels
 }
 
 // A model: sliders in, a sentence (and sometimes a small picture) out. paint(values) returns {labels, html}.
