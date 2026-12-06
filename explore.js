@@ -115,6 +115,119 @@ function drawLoop(U, key, v) {
   show(0);
 }
 
+// ---------- studied accounts ----------
+// Sections of the app's deliberate studies (data/studies in the private repo), each placed on one subject
+// or area and shown there in full. Other subjects they bear on show a pointer. Figures come drawn from the
+// index; the three models below are small calculators whose formulas are stated in the studies themselves.
+const secId = (id) => "sec-" + String(id).replace(/[^a-z0-9-]/gi, "-");
+const clipT = (t, n) => (t || "").length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : (t || "");
+const monthYear = (d) => { const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "long", year: "numeric" }); };
+const shortLabel = (l) => String(l || "").split(": ").pop();
+
+function accountHTML(secs) {
+  return (secs || []).map((s) => `<div class="card acct" id="${secId(s.id)}"><h2>${esc(s.title)}</h2><div class="md">${md(s.md)}</div>
+    <p class="muted from">From the study <i>${esc(s.study_title)}</i>, ${esc(monthYear(s.as_of))}${(s.also || []).length ? `. Bears also on ${s.also.map((a) => `<a href="#${esc(a.href)}">${esc(shortLabel(a.label))}</a>`).join(", ")}` : ""}.</p></div>`).join("");
+}
+function mentionsHTML(secs) {
+  if (!(secs || []).length) return "";
+  return sect("Studied under other subjects") + `<div class="card list">${secs.map((m) => `<a class="lrow" href="#${esc(m.href)}"><span><b>${esc(m.title)}</b><br>
+    <span class="muted">${esc(clipT(m.lead, 140))}<br>In ${esc(shortLabel(m.label))}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+}
+// Progressive depth: a paragraph that opens with a bold label shows the label and its first sentence (the
+// claim) and folds the rest. "Our reading" stays open. A paragraph is left whole if it cannot be cut cleanly.
+function foldPoints(box) {
+  box.querySelectorAll(".acct .md > p, .acct .md > ul > li").forEach((p) => {
+    const b = p.firstElementChild;
+    if (!b || b.tagName !== "STRONG" || p.firstChild !== b || /^our reading/i.test(b.textContent)) return;
+    const html = p.innerHTML, after = html.indexOf("</strong>") + 9, m = /[.;:]\s+(?=[A-Z0-9(“"])/.exec(html.slice(after));
+    if (!m) return;
+    const cut = after + m.index + 1, head = html.slice(0, cut), rest = html.slice(cut).trim();
+    if (head.slice(after).includes("<") || rest.length < 60) return;
+    const d = document.createElement("details"); d.className = "pt";
+    d.innerHTML = `<summary>${head}</summary><p>${rest}</p>`;
+    if (p.tagName === "LI") { p.innerHTML = ""; p.append(d); } else p.replaceWith(d);
+  });
+}
+// A table of four or more columns is too wide for a phone: each row becomes a block, named by its first
+// cell, with every other cell labelled by its column.
+function stackTables(box) {
+  box.querySelectorAll(".acct .md table").forEach((t) => {
+    const heads = [...t.querySelectorAll("thead th")].map((th) => th.innerHTML);
+    if (heads.length < 4) return;
+    const div = document.createElement("div"); div.className = "stack";
+    div.innerHTML = [...t.querySelectorAll("tbody tr")].map((tr) => { const c = [...tr.children].map((td) => td.innerHTML.trim());
+      return `<div class="srow"><div class="sh">${c[0]}</div>${c.slice(1).map((x, i) => x ? `<div class="sc"><span class="sl">${heads[i + 1]}</span> ${x}</div>` : "").join("")}</div>`; }).join("");
+    t.replaceWith(div);
+  });
+}
+function fillStudies(U, query) {
+  foldPoints(document.querySelector("#view"));
+  stackTables(document.querySelector("#view"));
+  document.querySelectorAll("#view [data-fig]").forEach((el) => {
+    const f = (U.figures || {})[el.dataset.fig]; if (!f) return el.remove();
+    el.className = "fig";
+    el.innerHTML = `<div class="fh">${esc(f.title)}</div>${DOMPurify.sanitize(f.svg, { USE_PROFILES: { svg: true } })}${f.note ? `<p class="fn">${esc(f.note)}</p>` : ""}`;
+  });
+  document.querySelectorAll("#view [data-model]").forEach((el) => { const m = MODELS[el.dataset.model]; if (!m) return el.remove(); el.className = "model"; try { m(el); } catch (e) { console.error(e); el.remove(); } });
+  const want = new URLSearchParams(query || "").get("s"), el = want && document.getElementById(secId(want));
+  if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("hl"); }
+}
+
+// A model: sliders in, a sentence (and sometimes a small picture) out. paint(values) returns {labels, html}.
+function modelUI(el, title, inputs, paint) {
+  el.innerHTML = `<div class="kicker">${esc(title)}</div>${inputs.map(([k, label, min, max, val, step]) => `<div class="slider"><div class="row"><span>${esc(label)}</span><b data-v="${k}"></b></div>
+    <input data-k="${k}" type="range" min="${min}" max="${max}" step="${step || 1}" value="${val}" aria-label="${esc(label)}"></div>`).join("")}<div class="mout"></div>`;
+  const draw = () => { const v = Object.fromEntries([...el.querySelectorAll("input")].map((i) => [i.dataset.k, +i.value])), r = paint(v);
+    for (const [k, t] of Object.entries(r.labels)) el.querySelector(`[data-v="${k}"]`).textContent = t;
+    el.querySelector(".mout").innerHTML = r.html; };
+  el.addEventListener("input", draw); draw();
+}
+const yrs = (n) => `${n} year${n === 1 ? "" : "s"}`;
+const dist = (km) => km < 1 ? `${Math.round(km * 1000)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString()} km`;
+const MODELS = {
+  // Mosca's inequality: exposed if now + shelf life + migration time > arrival.
+  mosca(el) {
+    modelUI(el, "Model: when recorded data becomes readable", [["x", "Data must stay secret for", 1, 40, 10], ["y", "Migration takes", 1, 20, 8], ["z", "Code-breaking machine arrives", 2028, 2050, 2035]], ({ x, y, z }) => {
+      const now = 2026, done = now + y, safe = done + x, gap = safe - z, end = Math.max(safe, z) + 2, sc = 324 / (end - now), X = (t) => 8 + (t - now) * sc;
+      const pic = `<svg viewBox="0 0 340 62" width="100%" role="img" aria-label="Migration, secrecy period and arrival on a time line">
+        <rect x="8" y="20" width="${Math.max(X(done) - 8, 2)}" height="14" rx="3" fill="#9dc8f7"><title>Migration, ${now} to ${done}</title></rect>
+        <rect x="${X(done) + 1}" y="20" width="${Math.max(X(safe) - X(done) - 1, 2)}" height="14" rx="3" fill="#257de0"><title>Last secrets protected until ${safe}</title></rect>
+        <line x1="${X(z)}" y1="10" x2="${X(z)}" y2="44" stroke="#f47230" stroke-width="3"/>
+        <text x="${Math.min(Math.max(X(z), 40), 300)}" y="57" font-size="11" text-anchor="middle" fill="#1c1c1e">machine, ${z}</text>
+        <text x="8" y="13" font-size="11" fill="#6e6e73">${now}</text><text x="332" y="13" font-size="11" fill="#6e6e73" text-anchor="end">${end}</text></svg>
+        <p class="legend"><span><i style="background:#9dc8f7"></i>Migrating</span><span><i style="background:#257de0"></i>Last secrets still need protecting</span></p>`;
+      const html = gap > 0
+        ? `Migration ends in <b>${done}</b>; data it protects must stay secret until <b>${safe}</b>. A machine in <b>${z}</b> arrives <b>${yrs(gap)} too early</b>: anything recorded from <b>${Math.max(now, z - x)}</b> until ${done} on unmigrated systems can be read while it still matters.${z < done ? ` Systems not yet migrated are also open to live forgery from ${z} to ${done}.` : ""}`
+        : `Migration ends in <b>${done}</b> and the last secrets it protects expire in <b>${safe}</b>, ${yrs(-gap)} before a machine in <b>${z}</b>. No exposure on these numbers, except for anything recorded before migration and still secret.`;
+      return { labels: { x: yrs(x), y: yrs(y), z: String(z) }, html: pic + `<p>${html}</p>` };
+    });
+  },
+  // Jammer reach: free-space loss at L1, capped by the radio horizon. Jammer 10 m above ground.
+  jammer(el) {
+    modelUI(el, "Model: how far a jammer denies GPS", [["p", "Jammer power", -2, 3, 0, 0.5], ["m", "Margin the receiver tolerates", 20, 70, 40], ["h", "Receiver height", 0, 120, 0]], ({ p, m, h }) => {
+      const W = 10 ** p, hm = h === 0 ? 2 : h * 100, need = -128.5 + m, loss = 10 * Math.log10(W * 1000) - need;
+      const free = 10 ** ((loss - 96.4) / 20), horizon = 4.12 * (Math.sqrt(10) + Math.sqrt(hm)), r = Math.min(free, horizon);
+      const pw = W >= 1000 ? `${W / 1000} kW` : W >= 1 ? `${+W.toPrecision(2)} W` : `${+(W * 1000).toPrecision(2)} mW`;
+      return { labels: { p: pw, m: `${m} dB${m >= 55 ? " (adaptive antenna)" : ""}`, h: h === 0 ? "on the ground" : `${(hm).toLocaleString()} m` },
+        html: `<p>Denied out to about <b>${dist(r)}</b>, limited by ${free < horizon ? "the signal's spreading loss" : `the radio horizon (${dist(horizon)})`}. In open space the same jammer would reach ${dist(free)}.</p>
+          <p class="muted">An ordinary receiver tolerates roughly 25 to 40 dB of jamming over the signal; an adaptive antenna array adds tens of dB. Terrain and buildings shorten the range on the ground; height lengthens it.</p>` };
+    });
+  },
+  // Unaided inertial error from a constant gyro bias, with the 84.4-minute Schuler oscillation.
+  ins(el) {
+    modelUI(el, "Model: drift of an inertial navigator left alone", [["b", "Gyro bias", -4, 1, -2, 0.25], ["t", "Time without fixes", 0.25, 24, 1, 0.25]], ({ b, t }) => {
+      const bias = 10 ** b, R = 6.371e6, ws = 2 * Math.PI / (84.4 * 60), rad = bias * Math.PI / 180 / 3600;
+      const err = (hrs) => { const s = hrs * 3600; return R * rad * (s - Math.sin(ws * s) / ws) / 1000; };
+      const grade = bias <= 0.001 ? "strategic grade" : bias <= 0.03 ? "navigation grade" : bias <= 10 ? "tactical grade" : "consumer grade";
+      const pts = Array.from({ length: 61 }, (_, i) => [i * t / 60, err(i * t / 60)]), top = err(t) || 1;
+      const pic = `<svg viewBox="0 0 340 70" width="100%" role="img" aria-label="Error growth over the chosen time"><polyline fill="none" stroke="#257de0" stroke-width="2" points="${pts.map(([x, y]) => `${8 + x / t * 324},${62 - y / top * 42}`).join(" ")}"/>
+        <line x1="8" y1="62" x2="332" y2="62" stroke="#c9c9c9"/><text x="332" y="12" font-size="11" text-anchor="end" fill="#1c1c1e">${dist(top)}</text><text x="8" y="12" font-size="11" fill="#6e6e73">error</text></svg>`;
+      return { labels: { b: `${bias < 0.01 ? bias.toPrecision(1) : +bias.toPrecision(2)} °/h (${grade})`, t: t < 1 ? `${Math.round(t * 60)} min` : `${t} h` },
+        html: pic + `<p>After ${t < 1 ? `${Math.round(t * 60)} minutes` : t === 1 ? "1 hour" : `${t} hours`} the gyro bias alone puts the position about <b>${dist(err(t))}</b> out. The wobble is the 84-minute Schuler oscillation.</p><p class="muted">Gyro bias only; real units add accelerometer and alignment errors, so this is a lower bound.</p>` };
+    });
+  },
+};
+
 // ---------- home ----------
 async function exploreHome() {
   const U = await loadU().catch(() => null);
@@ -126,6 +239,8 @@ async function exploreHome() {
   h += sect("Bodies of expertise");
   h += `<div class="card list">${U.bodies.map((b) => `<a class="lrow body" href="#body/${b.id}"><span><b>${esc(b.name)}</b><br><span class="asks">${esc(b.asks)}</span>
     <br><span class="muted">${(b.areas || []).map((a) => esc(a.name)).join(" · ")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  if ((U.studies || []).length) h += sect("Studied in depth") + U.studies.map((st) => `<div class="card"><h2>${esc(st.title)}</h2><p class="muted">${esc(st.summary)}</p>
+    <div class="wrap" style="margin-top:8px">${st.sections.filter((x, i, all) => all.findIndex((y) => y.href.split("?")[0] === x.href.split("?")[0]) === i).map((x) => `<a class="chip" href="#${esc(x.href)}">${esc(shortLabel(x.label))}</a>`).join("")}</div></div>`).join("");
   h += sect("Data and models", "Working instruments built from earlier research. You can explore them; the model can use them.");
   h += U.assets.slice(0, 3).map(assetCard).join("") + `<a class="card link" href="#assets">All ${U.assets.length} assets ›</a>`;
   if ((U.readings || []).length) h += sect("Readings and investigations") + `<a class="card link" href="#readings">${plural(U.readings.filter((r) => r.kind === "investigation").length, "investigation")} and ${plural(U.readings.filter((r) => r.kind !== "investigation").length, "close reading")}, by subject ›</a>`;
@@ -155,6 +270,9 @@ async function exploreBody(id, query) {
     return `<div class="card area"><a class="ah" href="#area/${b.id}.${a.id}${tq}"><h2>${esc(a.name)} <span class="muted">›</span></h2><p>${esc(a.line)}</p></a>
       <div class="wrap">${a.subjects.filter((s) => !tech || s.ids.some(keep)).map((s) => `<a class="chip" href="#subject/${b.id}.${s.id}${tq}">${esc(s.name)}</a>`).join("")}</div></div>`; }).join("");
   if (!tech) {
+    const studied = b.areas.flatMap((a) => [...(a.account || []).map((x) => [x, `area/${b.id}.${a.id}`, a.name]),
+      ...a.subjects.flatMap((x2) => (x2.account || []).map((x) => [x, `subject/${b.id}.${x2.id}`, x2.name]))]);
+    if (studied.length) h += sect("Studied in depth") + `<div class="card list">${studied.map(([x, href, where]) => `<a class="lrow" href="#${href}?s=${enc(x.id)}"><span><b>${esc(x.title)}</b><br><span class="muted">${esc(where)}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
     if ((b.learned || []).length) h += sect("What we have learned", "A few points that change how the rest should be read. Each says what kind of claim it is.") + pointsCard(U, b.learned);
     if ((b.changed || []).length) h += sect("What has changed") + `<div class="card">${b.changed.map((c) => `<p class="q"><b>${esc(c.date || "")}</b> ${esc(c.text)}</p>`).join("")}</div>`;
     const as = U.assets.filter((a) => b.assets.includes(a.id)), ms = (S.threads || []).filter((m) => b.threads.includes(m.id));
@@ -189,19 +307,21 @@ async function exploreArea(arg, query) {
   const tech = new URLSearchParams(query || "").get("t") || "", keep = techKeep(U, tech), tq = tech ? "?t=" + tech : "";
   frame({ title: a.name, small: true, sub: `${b.name}${tech ? " · " + (U.technologies.find((t) => t.id === tech) || {}).name : ""}`, back: `#body/${bid}${tq}`, tab: "und" });
   let h = `<p class="lede">${esc(a.overview || a.line)}</p>`;
+  if (!tech) h += accountHTML(a.account);
   h += sect("Explore");
   h += `<div class="card list">${a.subjects.map((s) => { const n = s.ids.filter(keep).length;
-    return `<a class="lrow" href="#subject/${bid}.${s.id}${tq}"><span><b>${esc(s.name)}</b><br><span class="muted">${esc(s.line)}</span></span><span class="pill ${n ? "blue" : "grey"}">${n || "–"}</span></a>`; }).join("")}</div>`;
+    return `<a class="lrow" href="#subject/${bid}.${s.id}${tq}"><span><b>${esc(s.name)}</b><br><span class="muted">${esc(s.line)}</span>${(s.account || []).length ? `<br><span class="st">Studied: ${s.account.map((x) => esc(x.title)).join("; ")}</span>` : ""}</span><span class="pill ${n ? "blue" : "grey"}">${n || "–"}</span></a>`; }).join("")}</div>`;
   h += viewsHTML(U, a.views, "av");
   const as = U.assets.filter((x) => a.assets.includes(x.id));
   if (as.length) h += sect("Instruments") + `<div class="card list">${as.map((x) => `<a class="lrow" href="#asset/${x.id}"><span><b>${esc(x.name)}</b><br><span class="muted">${plural(x.rows, "entry").replace("entrys", "entries")}, resting on ${plural(x.refs, "finding")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
-  if (a.points.length) h += sect("What we have learned") + pointsCard(U, a.points);
+  if (a.points.length) h += sect((a.account || []).length ? "From recent sources" : "What we have learned") + pointsCard(U, a.points);
   if ((a.changed || []).length) h += sect("What has changed") + `<div class="card">${a.changed.map((c) => `<p class="q"><b>${esc(c.date || "")}</b> ${esc(c.text)}</p>`).join("")}</div>`;
   if (a.links.length) h += sect("Connected to") + `<div class="card list">${a.links.map((l) => `<a class="lrow" href="#${esc(l.href || "understanding")}"><span><b>${esc(l.label || l.to)}</b><br><span class="muted">${esc(l.why || "")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
+  if (!tech) h += mentionsHTML(a.mentions);
   if (a.open.length) h += sect("Uncertain, and worth investigating") + `<div class="card">${a.open.map((q) => `<p class="q">${esc(q)} <a href="#ask?about=${enc(q)}">Ask ›</a></p>`).join("")}</div>`;
   h += evidenceFold(U, a.ids.filter(keep), "All evidence in this area");
   h += askLink(`On ${a.name.toLowerCase()} (${b.name}): `, "Consult on this area");
-  view(h); runViews();
+  view(h); runViews(); fillStudies(U, query);
 }
 
 // ---------- a subject ----------
@@ -215,12 +335,14 @@ async function exploreSubject(arg, query) {
   const tech = new URLSearchParams(query || "").get("t") || "", tq = tech ? "?t=" + tech : "";
   const ids = s.ids.filter(techKeep(U, tech));
   frame({ title: s.name, small: true, sub: `${b.name} · ${a.name}`, back: `#area/${bid}.${a.id}${tq}`, tab: "und" });
-  let h = `<p class="lede">${esc(s.line)}</p>`;
-  if (s.points.length) h += sect("What we have learned") + pointsCard(U, s.points);
+  const acc = s.account || [];
+  let h = `<p class="lede">${esc(s.line)}</p>` + accountHTML(acc);
+  if (s.points.length) h += sect(acc.length ? "From recent sources" : "What we have learned") + pointsCard(U, s.points);
   h += viewsHTML(U, s.views, "sv");
+  h += mentionsHTML(s.mentions);
   const rs = readingsOn(U, `${bid}/${sid}`);
   if (rs.length) h += sect(`Readings (${rs.length})`) + readingRows(rs);
-  if (!ids.length && !s.points.length) h += `<div class="empty">Nothing of our own is held on this yet. Consult can still explain it from general knowledge, and will say that is what it is doing.</div>`;
+  if (!ids.length && !s.points.length && !acc.length) h += `<div class="empty">Nothing of our own is held on this yet. Consult can still explain it from general knowledge, and will say that is what it is doing.</div>`;
   for (const [g, label, note] of GROUPS) { const mine = ids.filter((i) => U.findings[i] && U.findings[i].g === g);
     if (mine.length) h += sect(`${label} (${mine.length})`, note) + `<div class="card">${more(U, mine, 6)}</div>`; }
   const sibs = a.subjects.filter((x) => x.id !== sid);
@@ -228,7 +350,7 @@ async function exploreSubject(arg, query) {
   const rel = a.links.filter((l) => l.href);
   if (rel.length) h += `<div class="card list" style="margin-top:10px">${rel.map((l) => `<a class="lrow" href="#${esc(l.href)}"><span><b>${esc(l.label)}</b><br><span class="muted">${esc(l.why || "")}</span></span><span class="muted">›</span></a>`).join("")}</div>`;
   h += askLink(`On "${s.name}" (${b.name}, ${a.name}): `, "Consult on this subject");
-  view(h); runViews();
+  view(h); runViews(); fillStudies(U, query);
 }
 
 // ---------- readings and investigations ----------

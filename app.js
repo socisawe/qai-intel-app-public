@@ -21,7 +21,7 @@ function md(text) {
   const clean = DOMPurify.sanitize(html, { ADD_ATTR: ["open"], FORBID_TAGS: ["style", "form", "input", "iframe"] });
   const box = document.createElement("div");
   box.innerHTML = clean;
-  box.querySelectorAll("a[href]").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  box.querySelectorAll("a[href]").forEach((a) => { if (!a.getAttribute("href").startsWith("#")) { a.target = "_blank"; a.rel = "noopener noreferrer"; } });
   return box.innerHTML;
 }
 
@@ -526,7 +526,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Phones keep an installed web app (and its files) in memory for a long time. On start, on return to
 // the app, and on the refresh button, ask the server which version is current; if it is newer, drop
 // the stored copies and reload under a new address so nothing stale is reused.
-const APP_V = "17";
+const APP_V = "18";
 async function checkVersion() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
